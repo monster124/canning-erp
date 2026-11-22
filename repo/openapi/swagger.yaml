@@ -1,0 +1,1913 @@
+openapi: 3.1.0
+
+info:
+  title: Canning ERP API
+  version: 1.0.0
+  description: |
+    REST API ERP-системы консервного производства.
+
+    **Аутентификация**: JWT Bearer (access, TTL 15 мин). Refresh — httpOnly cookie
+    + заголовок X-CSRF-Token (Double Submit Cookie).
+
+    **Мультитенантность**: Database-per-tenant. Тенант резолвится по поддомену
+    (fallback: заголовок X-Tenant-Code). JWT содержит tid (tenant id) —
+    несовпадение с резолвнутым тенантом → 403.
+
+    **Формат ошибок**: единый `{error, code, request_id}`. На 500 наружу —
+    только generic-сообщение; детали в логах по X-Request-ID.
+
+    **Количества**: NUMERIC(18,3) — `number`, максимум 3 знака после запятой
+    (round-half-up). **Даты**: ISO 8601 (`date` = YYYY-MM-DD,
+    `date-time` = RFC 3339). **ID**: UUID v4.
+
+    **RBAC**: permission-коды вида `resource.action` (inventory.issue,
+    bom.approve). Проверка на каждом защищённом эндпоинте.
+
+    **SSE**: EventSource не поддерживает заголовки → авторизация через
+    одноразовый ticket (POST /sse/ticket → GET /sse?ticket=...).
+
+    ⚠️ Известная особенность: префикс /admin содержит ДВА домена —
+    superadmin-роуты (auth, tenants; JWT со scope=superadmin) и
+    tenant-admin-роуты (users, roles, audit; обычный tenant JWT).
+    Различены тегами SuperAdmin / Admin.
+
+servers:
+  - url: /api
+    description: Tenant API (резолв по поддомену)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - { name: Auth,         description: Аутентификация пользователей тенанта }
+  - { name: Products,     description: Мастер-данные: продукция }
+  - { name: Inventory,    description: Склад: остатки, приёмка, списание (FEFO), перемещения, инвентаризация }
+  - { name: Production,   description: Производственные заказы (MES), операции, контроль качества }
+  - { name: MRP,          description: Планирование потребности в материалах }
+  - { name: BOM,          description: Версионные рецептуры (SCD Type 2) }
+  - { name: Reports,      description: Отчёты и экспорт (Excel/PDF) }
+  - { name: Dashboard,    description: Агрегированные данные дашборда }
+  - { name: SSE,          description: Server-Sent Events (real-time алерты) }
+  - { name: Admin,        description: Администрирование тенанта (users/roles/audit) }
+  - { name: SuperAdmin,   description: Super Admin API (тенанты; отдельный JWT-домен) }
+
+# ============================================================
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access-токен. Tenant-токены содержат tid; superadmin — scope=superadmin.
+
+  parameters:
+    LimitParam:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    OffsetParam:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+
+  responses:
+    NoContent:      { description: Успех (без тела) }
+    BadRequest:
+      description: Некорректный запрос (валидация)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Не аутентифицирован / токен истёк
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Недостаточно прав / tenant mismatch / аккаунт заблокирован
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Ресурс не найден
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Конфликт состояния (двойное подтверждение, не-draft статус)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unprocessable:
+      description: Нарушение бизнес-правила (недостаток остатка, цикл BOM, QC fail)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TooManyRequests:
+      description: Rate limit превышен
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Internal:
+      description: Внутренняя ошибка (детали — в логах по request_id)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    # ── Базовые ──
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:      { type: string, description: Человекочитаемое сообщение }
+        code:       { type: string, description: Машинный код (internal_error и др.) }
+        request_id: { type: string, description: Для корреляции с логами }
+
+    PaginationMeta:
+      type: object
+      required: [total, limit, offset]
+      properties:
+        total:  { type: integer }
+        limit:  { type: integer }
+        offset: { type: integer }
+
+    UUID:
+      type: string
+      format: uuid
+
+    Quantity:
+      type: number
+      description: "NUMERIC(18,3): максимум 3 знака после запятой, round-half-up"
+
+    # ── Auth ──
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:    { type: string, format: email }
+        password: { type: string, minLength: 8 }
+
+    LoginResponse:
+      type: object
+      required: [access_token, must_change_password, roles]
+      properties:
+        access_token:        { type: string }
+        refresh_token:       { type: string, description: Только при login; далее — httpOnly cookie }
+        refresh_exp:         { type: string, format: date-time }
+        must_change_password: { type: boolean }
+        roles:               { type: array, items: { type: string } }
+
+    AuthUser:
+      type: object
+      required: [id, email, full_name, locale, roles, permissions]
+      properties:
+        id:          { $ref: '#/components/schemas/UUID' }
+        email:       { type: string }
+        full_name:   { type: string }
+        locale:      { type: string, enum: [ru, en, bg] }
+        roles:       { type: array, items: { type: string } }
+        permissions: { type: array, items: { type: string } }
+
+    # ── Products ──
+    ProductType:       { type: string, enum: [raw_material, semi_finished, finished_good, packaging, consumable] }
+    ProductStatus:     { type: string, enum: [draft, active, discontinued] }
+    StorageTempClass:  { type: string, enum: [ambient, cool, frozen, controlled] }
+
+    Product:
+      type: object
+      required: [id, sku, name, type, status, base_uom_id, inventory_uom_id, storage_temp_class, attributes, created_at, updated_at]
+      properties:
+        id:                 { $ref: '#/components/schemas/UUID' }
+        sku:                { type: string, maxLength: 50 }
+        barcode:            { type: ["string", "null"], maxLength: 50 }
+        name:               { type: string, maxLength: 255 }
+        description:        { type: ["string", "null"] }
+        category_id:        { type: ["string", "null"], format: uuid }
+        type:               { $ref: '#/components/schemas/ProductType' }
+        status:             { $ref: '#/components/schemas/ProductStatus' }
+        base_uom_id:        { $ref: '#/components/schemas/UUID' }
+        inventory_uom_id:   { $ref: '#/components/schemas/UUID' }
+        procurement_uom_id: { type: ["string", "null"], format: uuid }
+        shelf_life_days:    { type: ["integer", "null"], description: Обязателен для finished_good (FEFO) }
+        storage_temp_class: { $ref: '#/components/schemas/StorageTempClass' }
+        default_location_id: { type: ["string", "null"], format: uuid }
+        net_weight_kg:      { type: ["number", "null"] }
+        gross_weight_kg:    { type: ["number", "null"] }
+        volume_l:           { type: ["number", "null"] }
+        attributes:         { type: object, additionalProperties: true }
+        created_at:         { type: string, format: date-time }
+        updated_at:         { type: string, format: date-time }
+
+    ProductInput:
+      type: object
+      required: [sku, name, type, base_uom_id, inventory_uom_id]
+      properties:
+        sku:                { type: string, maxLength: 50 }
+        barcode:            { type: ["string", "null"] }
+        name:               { type: string }
+        description:        { type: ["string", "null"] }
+        category_id:        { type: ["string", "null"], format: uuid }
+        type:               { $ref: '#/components/schemas/ProductType' }
+        base_uom_id:        { $ref: '#/components/schemas/UUID' }
+        inventory_uom_id:   { $ref: '#/components/schemas/UUID' }
+        procurement_uom_id: { type: ["string", "null"], format: uuid }
+        shelf_life_days:    { type: ["integer", "null"] }
+        storage_temp_class: { $ref: '#/components/schemas/StorageTempClass' }
+        default_location_id: { type: ["string", "null"], format: uuid }
+        attributes:         { type: object, additionalProperties: true }
+
+    PaginatedProducts:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          required: [data]
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Product' } }
+
+    # ── Inventory ──
+    LotStatus:   { type: string, enum: [active, quarantine, blocked, expired, depleted] }
+    DocStatus:   { type: string, enum: [draft, confirmed, cancelled] }
+
+    StockBalance:
+      type: object
+      properties:
+        id:               { $ref: '#/components/schemas/UUID' }
+        product_id:       { $ref: '#/components/schemas/UUID' }
+        warehouse_id:     { $ref: '#/components/schemas/UUID' }
+        location_id:      { $ref: '#/components/schemas/UUID' }
+        uom_id:           { $ref: '#/components/schemas/UUID' }
+        qty_on_hand:      { $ref: '#/components/schemas/Quantity' }
+        qty_reserved:     { $ref: '#/components/schemas/Quantity' }
+        qty_available:    { $ref: '#/components/schemas/Quantity' }
+        last_movement_at: { type: ["string", "null"], format: date-time }
+        product_sku:      { type: string }
+        product_name:     { type: string }
+        warehouse_code:   { type: string }
+        location_code:    { type: string }
+
+    PaginatedStockBalances:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/StockBalance' } }
+
+    ReceiptLineInput:
+      type: object
+      required: [product_id, quantity, uom_id, lot_number, location_id]
+      properties:
+        product_id:       { $ref: '#/components/schemas/UUID' }
+        quantity:         { $ref: '#/components/schemas/Quantity', description: В procurement_uom; нормализуется в inventory_uom }
+        uom_id:           { $ref: '#/components/schemas/UUID' }
+        lot_number:       { type: string }
+        production_date:  { type: ["string", "null"], format: date }
+        expiry_date:      { type: ["string", "null"], format: date }
+        location_id:      { $ref: '#/components/schemas/UUID' }
+        unit_cost:        { type: ["number", "null"] }
+        notes:            { type: string }
+
+    ReceiptInput:
+      type: object
+      required: [warehouse_id, lines]
+      properties:
+        supplier_id:         { type: ["string", "null"], format: uuid }
+        warehouse_id:        { $ref: '#/components/schemas/UUID' }
+        supplier_doc_number: { type: string }
+        lines:               { type: array, minItems: 1, items: { $ref: '#/components/schemas/ReceiptLineInput' } }
+        notes:               { type: string }
+
+    IssueLineInput:
+      type: object
+      required: [product_id, quantity, uom_id]
+      properties:
+        product_id: { $ref: '#/components/schemas/UUID' }
+        quantity:   { $ref: '#/components/schemas/Quantity' }
+        uom_id:     { $ref: '#/components/schemas/UUID' }
+        notes:      { type: string }
+
+    IssueInput:
+      type: object
+      required: [warehouse_id, issue_reason, lines]
+      properties:
+        warehouse_id: { $ref: '#/components/schemas/UUID' }
+        issue_reason: { type: string, enum: [production, sale, scrap] }
+        lines:        { type: array, minItems: 1, items: { $ref: '#/components/schemas/IssueLineInput' } }
+        notes:        { type: string }
+
+    TransferLineInput:
+      type: object
+      required: [product_id, lot_id, quantity, uom_id, from_location_id, to_location_id]
+      properties:
+        product_id:       { $ref: '#/components/schemas/UUID' }
+        lot_id:           { $ref: '#/components/schemas/UUID' }
+        quantity:         { $ref: '#/components/schemas/Quantity' }
+        uom_id:           { $ref: '#/components/schemas/UUID' }
+        from_location_id: { $ref: '#/components/schemas/UUID' }
+        to_location_id:   { $ref: '#/components/schemas/UUID' }
+
+    TransferInput:
+      type: object
+      required: [from_warehouse_id, to_warehouse_id, lines]
+      properties:
+        from_warehouse_id: { $ref: '#/components/schemas/UUID' }
+        to_warehouse_id:   { $ref: '#/components/schemas/UUID' }
+        lines:             { type: array, minItems: 1, items: { $ref: '#/components/schemas/TransferLineInput' } }
+        notes:             { type: string }
+
+    CountSheetInput:
+      type: object
+      required: [warehouse_id]
+      properties:
+        warehouse_id: { $ref: '#/components/schemas/UUID' }
+        location_id:  { type: ["string", "null"], format: uuid }
+        product_id:   { type: ["string", "null"], format: uuid }
+        count_type:   { type: string, enum: [full, partial, cycle], default: full }
+
+    CountLineUpdate:
+      type: object
+      required: [qty_counted]
+      properties:
+        qty_counted: { $ref: '#/components/schemas/Quantity' }
+
+    DocumentRef:
+      type: object
+      properties:
+        id:         { $ref: '#/components/schemas/UUID' }
+        doc_number: { type: string }
+        status:     { $ref: '#/components/schemas/DocStatus' }
+
+    # ── FEFO ──
+    FEFOWarning:
+      type: object
+      required: [type, message]
+      properties:
+        type:        { type: string, enum: [near_expiry, skipped_expired, skipped_quarantine, allocation_error] }
+        lot_id:      { $ref: '#/components/schemas/UUID' }
+        lot_number:  { type: string }
+        message:     { type: string }
+        expiry_date: { type: ["string", "null"], format: date }
+
+    FEFOAllocation:
+      type: object
+      required: [product_id, lot_id, lot_number, quantity, uom_id]
+      properties:
+        product_id:     { $ref: '#/components/schemas/UUID' }
+        lot_id:         { $ref: '#/components/schemas/UUID' }
+        lot_number:     { type: string }
+        quantity:       { $ref: '#/components/schemas/Quantity', description: В единицах ПАРТИИ (lot uom) }
+        uom_id:         { $ref: '#/components/schemas/UUID' }
+        expiry_date:    { type: ["string", "null"], format: date }
+        was_split:      { type: boolean }
+        is_near_expiry: { type: boolean }
+
+    FEFOResult:
+      type: object
+      required: [allocations, total_allocated, total_available, warnings]
+      properties:
+        allocations:     { type: array, items: { $ref: '#/components/schemas/FEFOAllocation' } }
+        total_allocated: { $ref: '#/components/schemas/Quantity' }
+        total_available: { $ref: '#/components/schemas/Quantity' }
+        warnings:        { type: array, items: { $ref: '#/components/schemas/FEFOWarning' } }
+
+    FEFOPreviewResult:
+      type: object
+      required: [doc_id, previews]
+      properties:
+        doc_id:   { $ref: '#/components/schemas/UUID' }
+        previews: { type: array, items: { $ref: '#/components/schemas/FEFOResult' } }
+
+    # ── Production ──
+    ProductionOrderStatus:
+      type: string
+      enum: [draft, planned, in_progress, quality_check, completed, rejected, cancelled]
+
+    OperationStatus: { type: string, enum: [pending, running, completed, skipped, failed] }
+    OperationType:
+      type: string
+      enum: [preparation, blanching, filling, sealing, sterilization, cooling, labeling, packaging, quality_control]
+    QCResult:        { type: string, enum: [pass, conditional, fail] }
+
+    ProductionOrder:
+      type: object
+      properties:
+        id:                 { $ref: '#/components/schemas/UUID' }
+        order_number:       { type: string }
+        order_date:         { type: string, format: date }
+        status:             { $ref: '#/components/schemas/ProductionOrderStatus' }
+        product_id:         { $ref: '#/components/schemas/UUID' }
+        planned_qty:        { $ref: '#/components/schemas/Quantity' }
+        actual_qty:         { $ref: '#/components/schemas/Quantity' }
+        scrap_qty:          { $ref: '#/components/schemas/Quantity' }
+        uom_id:             { $ref: '#/components/schemas/UUID' }
+        bom_version_id:     { type: ["string", "null"], format: uuid }
+        priority:           { type: integer, minimum: 1, maximum: 10 }
+        materials_consumed: { type: boolean }
+        notes:              { type: string }
+        created_at:         { type: string, format: date-time }
+
+    CreateOrderInput:
+      type: object
+      required: [product_id, planned_qty, uom_id]
+      properties:
+        product_id:        { $ref: '#/components/schemas/UUID' }
+        planned_qty:       { $ref: '#/components/schemas/Quantity' }
+        uom_id:            { $ref: '#/components/schemas/UUID' }
+        planned_start_date: { type: ["string", "null"], format: date }
+        planned_end_date:   { type: ["string", "null"], format: date }
+        priority:          { type: integer, default: 5 }
+        customer_id:       { type: ["string", "null"], format: uuid }
+        notes:             { type: string }
+
+    CompleteOrderInput:
+      type: object
+      required: [actual_qty, scrap_qty]
+      properties:
+        actual_qty: { $ref: '#/components/schemas/Quantity' }
+        scrap_qty:  { $ref: '#/components/schemas/Quantity' }
+
+    CancelOrderInput:
+      type: object
+      properties:
+        reason: { type: string }
+
+    PaginatedProductionOrders:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/ProductionOrder' } }
+
+    StartOperationInput:
+      type: object
+      required: [operator_id]
+      properties:
+        operator_id: { $ref: '#/components/schemas/UUID' }
+        input_qty:   { type: ["number", "null"] }
+
+    CompleteOperationInput:
+      type: object
+      properties:
+        output_qty: { type: ["number", "null"] }
+        scrap_qty:  { type: ["number", "null"] }
+        notes:      { type: string }
+
+    QCInput:
+      type: object
+      required: [order_id, check_type, name, result]
+      properties:
+        order_id:       { $ref: '#/components/schemas/UUID' }
+        batch_id:       { type: ["string", "null"], format: uuid }
+        operation_id:   { type: ["string", "null"], format: uuid }
+        check_type:     { type: string, enum: [visual, weight, temperature, vacuum, microbiological, chemical, organoleptic] }
+        name:           { type: string }
+        result:         { $ref: '#/components/schemas/QCResult' }
+        measured_value: { type: ["number", "null"] }
+        unit:           { type: string }
+        spec_min:       { type: ["number", "null"] }
+        spec_max:       { type: ["number", "null"] }
+        notes:          { type: string }
+
+    OrderEvent:
+      type: object
+      properties:
+        id:           { type: integer }
+        order_id:     { $ref: '#/components/schemas/UUID' }
+        from_status:  { type: ["string", "null"] }
+        to_status:    { type: string }
+        event_type:   { type: string }
+        performed_by: { type: string }
+        details:      { type: ["object", "null"], additionalProperties: true }
+        created_at:   { type: string, format: date-time }
+
+    # ── MRP ──
+    MRPRunStatus:        { type: string, enum: [running, completed, failed, superseded] }
+    RecommendationStatus: { type: string, enum: [draft, approved, rejected, auto_approved] }
+    LotSizingStrategy:   { type: string, enum: [lot_for_lot, fixed_order, period_order] }
+
+    RunRequest:
+      type: object
+      properties:
+        planning_horizon_days: { type: integer, default: 30 }
+        include_status_list:   { type: array, items: { type: string } }
+        planned_from_date:     { type: ["string", "null"], format: date }
+
+    MRPRunResult:
+      type: object
+      required: [run_id, run_number, orders_processed, products_calculated, recommendations, total_value, duration_ms]
+      properties:
+        run_id:              { $ref: '#/components/schemas/UUID' }
+        run_number:          { type: string }
+        orders_processed:    { type: integer }
+        products_calculated: { type: integer }
+        recommendations:     { type: integer }
+        total_value:         { type: number }
+        duration_ms:         { type: integer }
+
+    MRPRun:
+      type: object
+      properties:
+        id:                      { $ref: '#/components/schemas/UUID' }
+        run_number:              { type: string }
+        run_date:                { type: string, format: date-time }
+        planning_horizon_days:   { type: integer }
+        status:                  { $ref: '#/components/schemas/MRPRunStatus' }
+        orders_processed:        { type: integer }
+        products_calculated:     { type: integer }
+        recommendations_generated: { type: integer }
+        total_value:             { type: number }
+        error_message:           { type: ["string", "null"] }
+        created_by:              { type: string }
+
+    PaginatedMRPRuns:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/MRPRun' } }
+
+    MRPRequirement:
+      type: object
+      properties:
+        id:              { $ref: '#/components/schemas/UUID' }
+        run_id:          { $ref: '#/components/schemas/UUID' }
+        product_id:      { $ref: '#/components/schemas/UUID' }
+        uom_id:          { $ref: '#/components/schemas/UUID', description: inventory_uom продукта }
+        bom_level:       { type: integer }
+        gross_qty:       { $ref: '#/components/schemas/Quantity' }
+        on_hand_qty:     { $ref: '#/components/schemas/Quantity' }
+        incoming_qty:    { $ref: '#/components/schemas/Quantity' }
+        reserved_qty:    { $ref: '#/components/schemas/Quantity' }
+        net_qty:         { $ref: '#/components/schemas/Quantity' }
+        need_by_date:    { type: string, format: date }
+        demand_source:   { type: string, enum: [production_order, safety_stock, manual] }
+        source_order_id: { type: ["string", "null"], format: uuid }
+
+    PaginatedMRPRequirements:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/MRPRequirement' } }
+
+    MRPRecommendation:
+      type: object
+      properties:
+        id:                   { $ref: '#/components/schemas/UUID' }
+        run_id:               { $ref: '#/components/schemas/UUID' }
+        product_id:           { $ref: '#/components/schemas/UUID' }
+        uom_id:               { $ref: '#/components/schemas/UUID' }
+        supplier_id:          { type: ["string", "null"], format: uuid }
+        is_preferred_supplier: { type: boolean }
+        total_net_qty:        { $ref: '#/components/schemas/Quantity' }
+        safety_stock_qty:     { $ref: '#/components/schemas/Quantity' }
+        total_to_order:       { $ref: '#/components/schemas/Quantity' }
+        moq:                  { type: ["number", "null"] }
+        order_multiple:       { $ref: '#/components/schemas/Quantity' }
+        rounded_order_qty:    { $ref: '#/components/schemas/Quantity' }
+        earliest_need_date:   { type: string, format: date }
+        latest_order_date:    { type: string, format: date }
+        suggested_order_date: { type: string, format: date }
+        lead_time_days:       { type: integer }
+        unit_price:           { type: number }
+        currency:             { type: string }
+        total_cost:           { type: number }
+        status:               { $ref: '#/components/schemas/RecommendationStatus' }
+        notes:                { type: string }
+
+    PaginatedMRPRecommendations:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/MRPRecommendation' } }
+
+    MRPProductParams:
+      type: object
+      properties:
+        product_id:           { $ref: '#/components/schemas/UUID' }
+        safety_stock_qty:     { $ref: '#/components/schemas/Quantity' }
+        safety_stock_days:    { type: ["integer", "null"] }
+        reorder_point:        { type: ["number", "null"] }
+        moq:                  { type: ["number", "null"] }
+        order_multiple:       { $ref: '#/components/schemas/Quantity', default: 1 }
+        default_supplier_id:  { type: ["string", "null"], format: uuid }
+        lead_time_days:       { type: integer, default: 0 }
+        lot_sizing_strategy:  { $ref: '#/components/schemas/LotSizingStrategy' }
+        fixed_order_qty:      { type: ["number", "null"] }
+
+    RejectRecommendationInput:
+      type: object
+      properties:
+        reason: { type: string }
+
+    # ── BOM ──
+    BOMVersionStatus: { type: string, enum: [draft, approved, archived] }
+
+    BOMHeader:
+      type: object
+      properties:
+        id:         { $ref: '#/components/schemas/UUID' }
+        product_id: { $ref: '#/components/schemas/UUID' }
+        created_at: { type: string, format: date-time }
+
+    BOMVersion:
+      type: object
+      properties:
+        id:          { $ref: '#/components/schemas/UUID' }
+        header_id:   { $ref: '#/components/schemas/UUID' }
+        version_no:  { type: integer }
+        status:      { $ref: '#/components/schemas/BOMVersionStatus' }
+        valid_from:  { type: ["string", "null"], format: date-time }
+        valid_to:    { type: ["string", "null"], format: date-time }
+        approved_at: { type: ["string", "null"], format: date-time }
+        notes:       { type: string }
+
+    BOMLine:
+      type: object
+      properties:
+        id:                   { $ref: '#/components/schemas/UUID' }
+        version_id:           { $ref: '#/components/schemas/UUID' }
+        component_product_id: { $ref: '#/components/schemas/UUID' }
+        quantity:             { $ref: '#/components/schemas/Quantity', description: На единицу ГП }
+        uom_id:               { $ref: '#/components/schemas/UUID' }
+        scrap_factor:         { type: number, minimum: 1, maximum: 10, default: 1 }
+        operation_type:       { type: ["string", "null"], allOf: [{ $ref: '#/components/schemas/OperationType' }] }
+        notes:                { type: string }
+
+    BOMLineInput:
+      type: object
+      required: [component_product_id, quantity, uom_id]
+      properties:
+        component_product_id: { $ref: '#/components/schemas/UUID' }
+        quantity:             { $ref: '#/components/schemas/Quantity' }
+        uom_id:               { $ref: '#/components/schemas/UUID' }
+        scrap_factor:         { type: number, minimum: 1, maximum: 10, default: 1 }
+        operation_type:       { type: ["string", "null"] }
+        notes:                { type: string }
+
+    CreateBOMInput:
+      type: object
+      required: [product_id]
+      properties:
+        product_id: { $ref: '#/components/schemas/UUID' }
+        notes:      { type: string }
+
+    CreateBOMResult:
+      type: object
+      properties:
+        header:  { $ref: '#/components/schemas/BOMHeader' }
+        version: { $ref: '#/components/schemas/BOMVersion' }
+
+    CreateVersionInput:
+      type: object
+      properties:
+        copy_from_version_id: { type: ["string", "null"], format: uuid, description: Клонировать строки из версии }
+        notes:                { type: string }
+
+    BOMVersionWithLines:
+      type: object
+      properties:
+        version: { $ref: '#/components/schemas/BOMVersion' }
+        lines:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/BOMLine'
+              - type: object
+                properties:
+                  product_sku:  { type: string }
+                  product_name: { type: string }
+                  product_type: { type: string }
+                  uom_symbol:   { type: string }
+
+    BOMWithVersions:
+      type: object
+      properties:
+        header: { $ref: '#/components/schemas/BOMHeader' }
+        versions:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/BOMVersion'
+              - type: object
+                properties:
+                  line_count: { type: integer }
+
+    # ── Reports / Dashboard ──
+    ReportType:    { type: string, enum: [stock_balances, stock_movements, fefo_expiry_triage, production_summary, mrp_deficit] }
+    ExportFormat:  { type: string, enum: [json, excel, pdf] }
+
+    ReportRequest:
+      type: object
+      required: [type, format]
+      properties:
+        type:       { $ref: '#/components/schemas/ReportType' }
+        format:     { $ref: '#/components/schemas/ExportFormat' }
+        parameters: { type: object, additionalProperties: true }
+        locale:     { type: string, enum: [ru, en, bg], default: ru }
+
+    ReportJSONResult:
+      type: object
+      properties:
+        type:         { $ref: '#/components/schemas/ReportType' }
+        rows:         { type: array, items: { type: object, additionalProperties: true } }
+        generated_at: { type: string, format: date-time }
+        duration_ms:  { type: integer }
+
+    DashboardData:
+      type: object
+      required: [expiry_triage, production, mrp_deficit, stock_value, recent_alerts]
+      properties:
+        expiry_triage:
+          type: object
+          properties:
+            expired:            { type: integer }
+            critical:           { type: integer, description: ≤3 дней }
+            urgent:             { type: integer, description: ≤7 дней }
+            warning:            { type: integer, description: ≤30 дней }
+            total_value_at_risk: { type: number }
+        production:
+          type: object
+          properties:
+            in_progress:      { type: integer }
+            planned:          { type: integer }
+            completed_today:  { type: integer }
+            avg_yield_pct:    { type: number }
+            total_scrap_today: { type: number }
+        mrp_deficit:
+          type: object
+          properties:
+            total_deficit_items: { type: integer }
+            total_order_value:   { type: number }
+            urgent_orders:       { type: integer }
+        stock_value:
+          type: object
+          properties:
+            total_stock_value:    { type: number }
+            raw_materials_value:  { type: number }
+            finished_goods_value: { type: number }
+            packaging_value:      { type: number }
+        recent_alerts:
+          type: array
+          items:
+            type: object
+            properties:
+              type:      { type: string }
+              message:   { type: string }
+              severity:  { type: string, enum: [critical, warning, info] }
+              timestamp: { type: string, format: date-time }
+
+    # ── SSE ──
+    SSETicketResponse:
+      type: object
+      required: [ticket, expires_in]
+      properties:
+        ticket:     { type: string, description: Одноразовый, TTL 30 сек, URL-safe }
+        expires_in: { type: integer, description: Секунды (30) }
+        issued_at:  { type: string, format: date-time }
+
+    # ── Admin (тенанта) ──
+    CreateUserInput:
+      type: object
+      required: [email, password, full_name, role_ids]
+      properties:
+        email:    { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        full_name: { type: string }
+        phone:    { type: string }
+        locale:   { type: string, enum: [ru, en, bg], default: ru }
+        role_ids: { type: array, minItems: 1, items: { $ref: '#/components/schemas/UUID' } }
+
+    AdminUser:
+      type: object
+      properties:
+        id:                  { $ref: '#/components/schemas/UUID' }
+        email:               { type: string }
+        full_name:           { type: string }
+        phone:               { type: string }
+        locale:              { type: string }
+        status:              { type: string, enum: [pending, active, locked, disabled] }
+        last_login_at:       { type: ["string", "null"], format: date-time }
+        must_change_password: { type: boolean }
+        created_at:          { type: string, format: date-time }
+
+    UpdateUserInput:
+      type: object
+      properties:
+        active:   { type: ["boolean", "null"], description: false — деактивация (self запрещена) }
+        role_ids: { type: ["array", "null"], items: { $ref: '#/components/schemas/UUID' } }
+
+    ResetPasswordResult:
+      type: object
+      required: [temporary_password]
+      properties:
+        temporary_password: { type: string, description: Показывается ОДИН раз; must_change_password=true }
+
+    Role:
+      type: object
+      properties:
+        id:   { $ref: '#/components/schemas/UUID' }
+        code: { type: string }
+        name: { type: string }
+
+    AuditEntry:
+      type: object
+      properties:
+        id:             { type: integer }
+        user_id:        { type: ["string", "null"], format: uuid }
+        email_attempted: { type: string }
+        event_type:     { type: string }
+        ip_address:     { type: string }
+        user_agent:     { type: string }
+        details:        { type: ["object", "null"], additionalProperties: true }
+        created_at:     { type: string, format: date-time }
+
+    PaginatedAdminUsers:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/AdminUser' } }
+
+    PaginatedAuditEntries:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+
+    # ── SuperAdmin ──
+    SuperAdminLoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:    { type: string, format: email }
+        password: { type: string, minLength: 8 }
+
+    SuperAdminLoginResponse:
+      type: object
+      required: [access_token, role]
+      properties:
+        access_token: { type: string, description: JWT со scope=superadmin }
+        role:         { type: string, enum: [admin, superadmin] }
+
+    Tenant:
+      type: object
+      properties:
+        id:             { $ref: '#/components/schemas/UUID' }
+        code:           { type: string }
+        legal_name:     { type: string }
+        display_name:   { type: string }
+        subdomain:      { type: string }
+        status:         { type: string, enum: [provisioning, active, suspended, terminated] }
+        plan:           { type: string, enum: [trial, starter, business, enterprise] }
+        default_locale: { type: string }
+        created_at:     { type: string, format: date-time }
+
+    CreateTenantInput:
+      type: object
+      required: [code, legal_name, display_name, subdomain, contact_email, admin_email, admin_password]
+      properties:
+        code:           { type: string, maxLength: 50, pattern: '^[a-z][a-z0-9_]{4,49}$' }
+        legal_name:     { type: string }
+        display_name:   { type: string }
+        subdomain:      { type: string }
+        contact_email:  { type: string, format: email }
+        admin_email:    { type: string, format: email }
+        admin_password: { type: string, minLength: 8 }
+        default_locale: { type: string, enum: [ru, en, bg], default: ru }
+        timezone:       { type: string, default: Europe/Moscow }
+
+    PaginatedTenants:
+      allOf:
+        - $ref: '#/components/schemas/PaginationMeta'
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/Tenant' } }
+
+# ============================================================
+paths:
+  # ── Auth ──
+  /auth/login:
+    post:
+      operationId: Login
+      tags: [Auth]
+      summary: Вход пользователя тенанта
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Успешный вход (refresh — httpOnly cookie)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/refresh:
+    post:
+      operationId: RefreshToken
+      tags: [Auth]
+      summary: Ротация refresh-токена (cookie + X-CSRF-Token)
+      security: []
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Новый access-токен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /auth/logout:
+    post:
+      operationId: Logout
+      tags: [Auth]
+      summary: Отзыв refresh-токена
+      security: []
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+
+  /auth/me:
+    get:
+      operationId: GetMe
+      tags: [Auth]
+      summary: Текущий пользователь (roles + permissions)
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ── Products ──
+  /products:
+    get:
+      operationId: ListProducts
+      tags: [Products]
+      summary: Список продукции (permission: masters.read)
+      parameters:
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/ProductType' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ProductStatus' } }
+        - { name: category_id, in: query, schema: { type: string, format: uuid } }
+        - { name: search, in: query, schema: { type: string }, description: Нечёткий поиск по name/sku/barcode }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedProducts' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+    post:
+      operationId: CreateProduct
+      tags: [Products]
+      summary: Создание продукта (permission: masters.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '201':
+          description: Создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /products/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+    get:
+      operationId: GetProduct
+      tags: [Products]
+      summary: Карточка продукта
+      responses:
+        '200':
+          description: Продукт
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      operationId: UpdateProduct
+      tags: [Products]
+      summary: Обновление продукта (permission: masters.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductInput' }
+      responses:
+        '200':
+          description: Обновлён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /products/barcode/{code}:
+    get:
+      operationId: GetProductByBarcode
+      tags: [Products]
+      summary: Поиск по штрихкоду (мобильный склад; permission: masters.read)
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string, maxLength: 50 } }
+      responses:
+        '200':
+          description: Продукт
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ── Inventory ──
+  /inventory/balances:
+    get:
+      operationId: ListBalances
+      tags: [Inventory]
+      summary: Остатки (permission: inventory.read)
+      parameters:
+        - { name: warehouse_id, in: query, schema: { type: string, format: uuid } }
+        - { name: location_id, in: query, schema: { type: string, format: uuid } }
+        - { name: product_id, in: query, schema: { type: string, format: uuid } }
+        - { name: only_positive, in: query, schema: { type: boolean, default: false } }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Остатки
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedStockBalances' }
+
+  /inventory/receipts:
+    post:
+      operationId: CreateReceipt
+      tags: [Inventory]
+      summary: Черновик приёмки (permission: inventory.receive)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReceiptInput' }
+      responses:
+        '201':
+          description: Документ создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRef' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /inventory/receipts/{id}/confirm:
+    post:
+      operationId: ConfirmReceipt
+      tags: [Inventory]
+      summary: Подтверждение приёмки → партии + движения (permission: inventory.receive)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /inventory/issues:
+    post:
+      operationId: CreateIssue
+      tags: [Inventory]
+      summary: Черновик списания (permission: inventory.issue)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/IssueInput' }
+      responses:
+        '201':
+          description: Документ создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRef' }
+
+  /inventory/issues/{id}/confirm:
+    post:
+      operationId: ConfirmIssue
+      tags: [Inventory]
+      summary: Подтверждение списания с FEFO (permission: inventory.issue)
+      description: |
+        Атомарно: блокировка партий FOR UPDATE → FEFO-аллокация → движения.
+        422 при недостатке остатка / истёкших партиях.
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /inventory/issues/{id}/fefe-preview:
+    get:
+      operationId: PreviewIssueFEFO
+      tags: [Inventory]
+      summary: FEFO-предпросмотр без списания (permission: inventory.read)
+      description: Имя пути сохранено для обратной совместимости.
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '200':
+          description: Предпросмотр аллокации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FEFOPreviewResult' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /inventory/transfers:
+    post:
+      operationId: CreateTransfer
+      tags: [Inventory]
+      summary: Черновик перемещения (permission: inventory.transfer)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferInput' }
+      responses:
+        '201':
+          description: Документ создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRef' }
+
+  /inventory/transfers/{id}/confirm:
+    post:
+      operationId: ConfirmTransfer
+      tags: [Inventory]
+      summary: Подтверждение перемещения (permission: inventory.transfer)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /inventory/counts:
+    post:
+      operationId: CreateCountSheet
+      tags: [Inventory]
+      summary: Инвентаризационная опись (permission: inventory.count)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CountSheetInput' }
+      responses:
+        '201':
+          description: Опись создана (qty_expected заполнен остатками)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DocumentRef' }
+
+  /inventory/counts/lines/{id}:
+    put:
+      operationId: UpdateCountLine
+      tags: [Inventory]
+      summary: Ввод фактического количества (мобильный склад; permission: inventory.count)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CountLineUpdate' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /inventory/counts/{id}/confirm:
+    post:
+      operationId: ConfirmCountSheet
+      tags: [Inventory]
+      summary: Подтверждение → корректирующие движения (permission: inventory.adjust)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ── Production ──
+  /production/orders:
+    get:
+      operationId: ListProductionOrders
+      tags: [Production]
+      summary: Список заказов (permission: production.read)
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/ProductionOrderStatus' } }
+        - { name: product_id, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedProductionOrders' }
+
+    post:
+      operationId: CreateProductionOrder
+      tags: [Production]
+      summary: Создание заказа draft + операции из шаблонов (permission: production.create)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrderInput' }
+      responses:
+        '201':
+          description: Заказ создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductionOrder' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /production/orders/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+    get:
+      operationId: GetProductionOrder
+      tags: [Production]
+      summary: Карточка заказа
+      responses:
+        '200':
+          description: Заказ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductionOrder' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /production/orders/{id}/plan:
+    post:
+      operationId: PlanOrder
+      tags: [Production]
+      summary: "draft → planned: фиксация BOM + резервирование сырья (permission: production.create)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable', description: Нет approved BOM / недостаток сырья }
+
+  /production/orders/{id}/start:
+    post:
+      operationId: StartOrder
+      tags: [Production]
+      summary: "planned → in_progress (permission: production.execute)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /production/orders/{id}/complete:
+    post:
+      operationId: CompleteOrder
+      tags: [Production]
+      summary: "quality_check → completed: оприходование ГП (permission: production.approve)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteOrderInput' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable', description: QC fail блокирует завершение }
+
+  /production/orders/{id}/cancel:
+    post:
+      operationId: CancelOrder
+      tags: [Production]
+      summary: Отмена со снятием резервов (permission: production.approve)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelOrderInput' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /production/orders/{id}/events:
+    get:
+      operationId: GetOrderEvents
+      tags: [Production]
+      summary: Журнал смены статусов (state machine audit)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '200':
+          description: События
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/OrderEvent' }
+
+  /production/operations/{id}/start:
+    post:
+      operationId: StartOperation
+      tags: [Production]
+      summary: Запуск этапа (permission: production.execute)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StartOperationInput' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict', description: Предыдущий этап не завершён }
+
+  /production/operations/{id}/complete:
+    post:
+      operationId: CompleteOperation
+      tags: [Production]
+      summary: Завершение этапа + FEFO-списание сырья (permission: production.execute)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteOperationInput' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict', description: Уже завершена / списание уже было }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+
+  /production/quality-checks:
+    post:
+      operationId: RecordQC
+      tags: [Production]
+      summary: Запись результата контроля качества (permission: production.approve)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QCInput' }
+      responses:
+        '201':
+          description: Записано
+          content:
+            application/json:
+              schema: { type: object }
+
+  # ── MRP ──
+  /mrp/runs:
+    post:
+      operationId: RunMRP
+      tags: [MRP]
+      summary: Запуск MRP-прогона (permission: mrp.run)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunRequest' }
+      responses:
+        '201':
+          description: Прогон завершён
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MRPRunResult' }
+        '422': { $ref: '#/components/responses/Unprocessable', description: Нет заказов для обработки }
+
+    get:
+      operationId: ListMRPRuns
+      tags: [MRP]
+      summary: История прогонов (permission: mrp.read)
+      parameters:
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/MRPRunStatus' } }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedMRPRuns' }
+
+  /mrp/runs/{id}:
+    get:
+      operationId: GetMRPRun
+      tags: [MRP]
+      summary: Прогон по ID (permission: mrp.read)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '200':
+          description: Прогон
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MRPRun' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /mrp/runs/{id}/requirements:
+    get:
+      operationId: GetMRPRequirements
+      tags: [MRP]
+      summary: Потребность прогона (permission: mrp.read)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+        - { name: product_id, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Требования
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedMRPRequirements' }
+
+  /mrp/runs/{id}/recommendations:
+    get:
+      operationId: GetMRPRecommendations
+      tags: [MRP]
+      summary: Рекомендации прогона (permission: mrp.read)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/RecommendationStatus' } }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Рекомендации
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedMRPRecommendations' }
+
+  /mrp/recommendations/{id}/approve:
+    post:
+      operationId: ApproveRecommendation
+      tags: [MRP]
+      summary: Утверждение → черновик заказа поставщику (permission: mrp.approve)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /mrp/recommendations/{id}/reject:
+    post:
+      operationId: RejectRecommendation
+      tags: [MRP]
+      summary: Отклонение рекомендации (permission: mrp.approve)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RejectRecommendationInput' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /mrp/params/{product_id}:
+    parameters:
+      - { name: product_id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+    get:
+      operationId: GetMRPProductParams
+      tags: [MRP]
+      summary: Параметры MRP продукта (permission: mrp.read)
+      responses:
+        '200':
+          description: Параметры (или дефолты)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MRPProductParams' }
+    put:
+      operationId: UpdateMRPProductParams
+      tags: [MRP]
+      summary: Upsert параметров (permission: admin.users.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MRPProductParams' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  # ── BOM ──
+  /bom:
+    post:
+      operationId: CreateBOM
+      tags: [BOM]
+      summary: Header + draft v1 (permission: bom.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateBOMInput' }
+      responses:
+        '201':
+          description: Создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateBOMResult' }
+        '409': { $ref: '#/components/responses/Conflict', description: BOM уже существует }
+        '422': { $ref: '#/components/responses/Unprocessable', description: Тип продукта без BOM }
+
+    get:
+      operationId: GetBOM
+      tags: [BOM]
+      summary: BOM продукта со всеми версиями (permission: bom.read)
+      parameters:
+        - { name: product_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: BOM с версиями
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BOMWithVersions' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /bom/approved:
+    get:
+      operationId: GetApprovedBOM
+      tags: [BOM]
+      summary: Действующая версия продукта (permission: bom.read)
+      parameters:
+        - { name: product_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Действующая версия
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BOMVersionWithLines' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /bom/{id}/versions:
+    post:
+      operationId: CreateBOMVersion
+      tags: [BOM]
+      summary: Новая draft-версия (permission: bom.write)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' }, description: header ID }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateVersionInput' }
+      responses:
+        '201':
+          description: Версия создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BOMVersion' }
+
+  /bom/versions/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' }, description: version ID }
+    get:
+      operationId: GetBOMVersion
+      tags: [BOM]
+      summary: Версия + строки (permission: bom.read)
+      responses:
+        '200':
+          description: Версия
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BOMVersionWithLines' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /bom/versions/{id}/lines:
+    post:
+      operationId: AddBOMLine
+      tags: [BOM]
+      summary: Добавить компонент в draft (permission: bom.write)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BOMLineInput' }
+      responses:
+        '201':
+          description: Строка добавлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BOMLine' }
+        '409': { $ref: '#/components/responses/Conflict', description: Не draft / дубликат }
+        '422': { $ref: '#/components/responses/Unprocessable', description: Цикл / неактивный компонент }
+
+  /bom/versions/{id}/lines/{lineId}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      - { name: lineId, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+    put:
+      operationId: UpdateBOMLine
+      tags: [BOM]
+      summary: Изменить компонент в draft (permission: bom.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BOMLineInput' }
+      responses:
+        '200':
+          description: Обновлено
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BOMLine' }
+    delete:
+      operationId: RemoveBOMLine
+      tags: [BOM]
+      summary: Удалить компонент из draft (permission: bom.write)
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /bom/versions/{id}/approve:
+    post:
+      operationId: ApproveBOMVersion
+      tags: [BOM]
+      summary: "draft → approved; SCD Type 2 (permission: bom.approve)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable', description: Нет строк / цикл / неактивные компоненты }
+
+  /bom/versions/{id}/archive:
+    post:
+      operationId: ArchiveBOMVersion
+      tags: [BOM]
+      summary: "approved → archived (permission: bom.approve)"
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ── Reports / Dashboard ──
+  /reports/generate:
+    post:
+      operationId: GenerateReport
+      tags: [Reports]
+      summary: Генерация отчёта (permission: reports.export)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+      responses:
+        '200':
+          description: Отчёт — JSON (format=json) или файл (excel/pdf)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportJSONResult' }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /dashboard:
+    get:
+      operationId: GetDashboard
+      tags: [Dashboard]
+      summary: Данные дашборда (permission: reports.read)
+      responses:
+        '200':
+          description: Агрегаты
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardData' }
+
+  # ── SSE ──
+  /sse/ticket:
+    post:
+      operationId: IssueSSETicket
+      tags: [SSE]
+      summary: Одноразовый ticket для EventSource (TTL 30 сек)
+      responses:
+        '200':
+          description: Ticket
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SSETicketResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /sse:
+    get:
+      operationId: SSEStream
+      tags: [SSE]
+      summary: SSE-поток (авторизация по ticket, НЕ Bearer)
+      description: |
+        EventSource не поддерживает заголовки → авторизация одноразовым
+        ticket из POST /sse/ticket. События: connected, expiry_alert,
+        order_created, qc_failed, mrp_completed, stock_updated.
+        Heartbeat каждые 30 сек.
+      security: []
+      parameters:
+        - { name: ticket, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  # ── Admin (тенанта) ──
+  /admin/users:
+    get:
+      operationId: ListAdminUsers
+      tags: [Admin]
+      summary: Пользователи тенанта (permission: admin.users.read)
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: active, in: query, schema: { type: boolean } }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedAdminUsers' }
+
+    post:
+      operationId: CreateAdminUser
+      tags: [Admin]
+      summary: Создание пользователя (permission: admin.users.write)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserInput' }
+      responses:
+        '201':
+          description: Создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/users/{id}:
+    patch:
+      operationId: UpdateAdminUser
+      tags: [Admin]
+      summary: Деактивация / смена ролей (permission: admin.users.write)
+      description: Деактивация самого себя запрещена (409).
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateUserInput' }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /admin/users/{id}/reset-password:
+    post:
+      operationId: ResetAdminUserPassword
+      tags: [Admin]
+      summary: Временный пароль (permission: admin.users.write)
+      description: "Self-reset запрещён; ответ Cache-Control: no-store"
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '200':
+          description: Временный пароль (показывается один раз)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResetPasswordResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/roles:
+    get:
+      operationId: ListRoles
+      tags: [Admin]
+      summary: Роли тенанта (permission: admin.users.read)
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Role' }
+
+  /admin/audit:
+    get:
+      operationId: ListAudit
+      tags: [Admin]
+      summary: Журнал auth-аудита (permission: admin.audit.read)
+      parameters:
+        - { name: user_id, in: query, schema: { type: string, format: uuid } }
+        - { name: event_type, in: query, schema: { type: string } }
+        - { name: date_from, in: query, schema: { type: string, format: date-time } }
+        - { name: date_to, in: query, schema: { type: string, format: date-time } }
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Записи
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedAuditEntries' }
+
+  # ── SuperAdmin ──
+  /admin/auth/login:
+    post:
+      operationId: SuperAdminLogin
+      tags: [SuperAdmin]
+      summary: Вход superadmin (Super Admin DB; отдельный JWT-домен)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SuperAdminLoginRequest' }
+      responses:
+        '200':
+          description: Токен (refresh — httpOnly cookie sa_refresh_token)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuperAdminLoginResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /admin/auth/refresh:
+    post:
+      operationId: SuperAdminRefresh
+      tags: [SuperAdmin]
+      summary: Ротация refresh (cookie + X-CSRF-Token)
+      security: []
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Новый access-токен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SuperAdminLoginResponse' }
+
+  /admin/auth/logout:
+    post:
+      operationId: SuperAdminLogout
+      tags: [SuperAdmin]
+      summary: Отзыв refresh
+      security: []
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+
+  /admin/tenants:
+    get:
+      operationId: ListTenants
+      tags: [SuperAdmin]
+      summary: Список тенантов (superadmin JWT)
+      parameters:
+        - { $ref: '#/components/parameters/LimitParam' }
+        - { $ref: '#/components/parameters/OffsetParam' }
+      responses:
+        '200':
+          description: Тенанты
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginatedTenants' }
+
+    post:
+      operationId: CreateTenant
+      tags: [SuperAdmin]
+      summary: Провижионинг тенанта (БД + миграции + admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTenantInput' }
+      responses:
+        '201':
+          description: Тенант создан
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tenant' }
+        '409': { $ref: '#/components/responses/Conflict', description: Subdomain занят }
+
+  /admin/tenants/{id}/suspend:
+    post:
+      operationId: SuspendTenant
+      tags: [SuperAdmin]
+      summary: Приостановка тенанта (инвалидация коннект-пула)
+      parameters:
+        - { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      responses:
+        '204': { $ref: '#/components/responses/NoContent' }
+        '404': { $ref: '#/components/responses/NotFound' }

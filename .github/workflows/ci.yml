@@ -1,0 +1,356 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  GO_VERSION: "1.22"
+  NODE_VERSION: "20"
+  POSTGRES_VERSION: "16"
+
+jobs:
+  # ============================================================
+  # Backend: lint + unit tests + SQL audit
+  # ============================================================
+  backend-lint-test:
+    name: Backend Lint & Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: erp_test
+          POSTGRES_PASSWORD: erp_test_pass
+          POSTGRES_DB: erp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Install golangci-lint
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.59.0
+
+      - name: Download dependencies
+        working-directory: ./backend
+        run: go mod download
+
+      - name: Lint
+        working-directory: ./backend
+        run: golangci-lint run ./... --timeout 5m
+
+      - name: SQL Injection Audit
+        working-directory: ./backend
+        run: go run -tags audit scripts/audit/sql_injection_check.go ./internal/...
+
+      - name: Unit Tests
+        working-directory: ./backend
+        run: go test -v -race -cover -coverprofile=coverage.out ./internal/... -short
+
+      - name: Integration Tests (testcontainers)
+        working-directory: ./backend
+        run: go test -v -race -tags integration ./internal/infrastructure/... ./internal/application/...
+        env:
+          TEST_DB_DSN: "postgres://erp_test:erp_test_pass@localhost:5432/erp_test?sslmode=disable"
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          file: ./backend/coverage.out
+          flags: backend
+
+  # ============================================================
+  # Frontend: lint + type-check + unit tests
+  # ============================================================
+  frontend-lint-test:
+    name: Frontend Lint & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: ./frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: ./frontend
+        run: npm run lint
+
+      - name: Type Check
+        working-directory: ./frontend
+        run: npx tsc --noEmit
+
+      - name: Unit Tests
+        working-directory: ./frontend
+        run: npm test -- --coverage --watchAll=false
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          file: ./frontend/coverage/lcov.info
+          flags: frontend
+
+  # ============================================================
+  # E2E: Playwright
+  # ============================================================
+  e2e-tests:
+    name: E2E Tests (Playwright)
+    runs-on: ubuntu-latest
+    needs: [backend-lint-test, frontend-lint-test]
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+          cache-dependency-path: ./frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Install Playwright browsers
+        working-directory: ./frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Start backend (test mode)
+        working-directory: ./backend
+        run: |
+          go build -o bin/server cmd/server/main.go
+          ./bin/server &
+        env:
+          PORT: 8080
+          SUPER_ADMIN_DSN: "postgres://erp_test:erp_test_pass@localhost:5432/erp_super_admin?sslmode=disable"
+          JWT_SECRET: "test-secret-key"
+          ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+      - name: Start frontend
+        working-directory: ./frontend
+        run: npm run dev &
+        env:
+          NEXT_PUBLIC_API_URL: "http://localhost:8080/api"
+
+      - name: Wait for services
+        run: |
+          npx wait-on http://localhost:3000 -t 60000
+          npx wait-on http://localhost:8080/health -t 30000
+
+      - name: Run Playwright tests
+        working-directory: ./frontend
+        run: npx playwright test --project=mobile-chrome
+        env:
+          E2E_BASE_URL: "http://localhost:3000"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: ./frontend/test-results/
+          retention-days: 7
+
+  # ============================================================
+  # Build: Docker images
+  # ============================================================
+  build-images:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    needs: [backend-lint-test, frontend-lint-test]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Docker meta (backend)
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/backend
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Docker meta (frontend)
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/frontend
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix={{branch}}-
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/deployments/docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/deployments/docker/Dockerfile
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ============================================================
+  # Deploy: migrate + deploy
+  # ============================================================
+  deploy-staging:
+    name: Deploy to Staging
+    runs-on: ubuntu-latest
+    needs: [build-images]
+    if: github.ref == 'refs/heads/develop'
+    environment: staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Run Super Admin DB migrations
+        working-directory: ./backend
+        run: |
+          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+          migrate -path migrations/super_admin -database "${{ secrets.STAGING_SUPER_ADMIN_DSN }}" up
+
+      - name: Run tenant DB migrations (all tenants)
+        working-directory: ./backend
+        run: |
+          go run cmd/migrate-all/main.go \
+            --super-admin-dsn="${{ secrets.STAGING_SUPER_ADMIN_DSN }}" \
+            --migrations-path=migrations/tenant
+        env:
+          ENCRYPTION_KEY: ${{ secrets.STAGING_ENCRYPTION_KEY }}
+
+      - name: Deploy to Kubernetes
+        run: |
+          echo "${{ secrets.STAGING_KUBECONFIG }}" | base64 -d > kubeconfig.yaml
+          export KUBECONFIG=kubeconfig.yaml
+
+          kubectl set image deployment/erp-backend erp-backend=ghcr.io/${{ github.repository }}/backend:develop-${{ github.sha }} -n erp-staging
+          kubectl set image deployment/erp-frontend erp-frontend=ghcr.io/${{ github.repository }}/frontend:develop-${{ github.sha }} -n erp-staging
+
+          kubectl rollout status deployment/erp-backend -n erp-staging --timeout=120s
+          kubectl rollout status deployment/erp-frontend -n erp-staging --timeout=120s
+
+      - name: Smoke test
+        run: |
+          sleep 10
+          curl -f https://staging.erp.canning.com/api/health || exit 1
+          
+  # ============================================================
+  # API Contract: spectral lint + codegen drift check
+  # ============================================================
+  api-contract:
+    name: API Contract (OpenAPI)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # ── 1. Валидация спеки (spectral) ──
+      - name: Lint OpenAPI spec
+        run: npx @stoplight/spectral-cli lint openapi/swagger.yaml -r openapi/.spectral.yaml
+
+      # ── 2. Frontend: генерация + drift check ──
+      - name: Generate frontend types
+        run: |
+          cd frontend
+          npx openapi-typescript ../openapi/swagger.yaml -o /tmp/generated.ts
+
+      - name: Frontend types drift check
+        run: |
+          if ! diff -u frontend/src/lib/api/generated.ts /tmp/generated.ts; then
+            echo "::error::Frontend API types drifted from swagger.yaml"
+            echo "::error::Run 'make generate-api' and commit the result"
+            exit 1
+          fi
+          echo "✅ Frontend types in sync"
+
+      # ── 3. Backend: генерация + drift check ──
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Generate backend interfaces
+        working-directory: ./backend
+        run: |
+          go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen \
+            -config cfg.yaml ../openapi/swagger.yaml > /tmp/server.gen.go
+
+      - name: Backend interfaces drift check
+        run: |
+          if ! diff -u backend/internal/interfaces/http/oapi/server.gen.go /tmp/server.gen.go; then
+            echo "::error::Backend oapi interfaces drifted from swagger.yaml"
+            echo "::error::Run 'make generate-api' and commit the result"
+            exit 1
+          fi
+          echo "✅ Backend interfaces in sync"
+
+      # ── 4. Compile check: адаптер реализует весь контракт ──
+      - name: Backend compiles (contract satisfied)
+        working-directory: ./backend
+        run: go build ./internal/interfaces/http/oapi/...

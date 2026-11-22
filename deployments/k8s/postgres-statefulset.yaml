@@ -1,0 +1,56 @@
+# Шаблон для создания БД-пода на тенант
+# Применяется через Helm или Kustomize с overlay per-tenant
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-tenant-{tenant-code}
+  namespace: erp-prod
+spec:
+  serviceName: postgres-tenant-{tenant-code}
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-tenant
+      tenant: {tenant-code}
+  template:
+    metadata:
+      labels:
+        app: postgres-tenant
+        tenant: {tenant-code}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - name: POSTGRES_DB
+              value: erp_tenant_{tenant-code}
+            - name: POSTGRES_USER
+              value: erp_tenant_{tenant-code}_user
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tenant-{tenant-code}-db-secret
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: fast-ssd
+        resources:
+          requests:
+            storage: 20Gi

@@ -1,0 +1,56 @@
+# Ежедневно 03:00: блокировка истёкших партий + очистка idempotency_keys
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: erp-maintenance-daily
+  namespace: erp-prod
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid            # не параллелить прогоны
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 7            # алерт-окно для Prometheus
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: maintenance
+              image: ghcr.io/org/canning-erp/backend:latest
+              command: ["/maintenance"]
+              args: ["--jobs=expire_lots,idempotency_sweep"]
+              env:
+                - name: SUPER_ADMIN_DSN
+                  valueFrom: { secretKeyRef: { name: erp-secrets, key: super-admin-dsn } }
+                - name: ENCRYPTION_KEY
+                  valueFrom: { secretKeyRef: { name: erp-secrets, key: encryption-key } }
+              resources:
+                requests: { cpu: 50m, memory: 64Mi }
+                limits: { cpu: 200m, memory: 128Mi }
+---
+# Ежечасно (смещение :15 — не пересекаться с бэкапами 02:00 и daily 03:00)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: erp-maintenance-hourly
+  namespace: erp-prod
+spec:
+  schedule: "15 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: maintenance
+              image: ghcr.io/org/canning-erp/backend:latest
+              command: ["/maintenance"]
+              args: ["--jobs=refresh_stats"]
+              env:
+                - name: SUPER_ADMIN_DSN
+                  valueFrom: { secretKeyRef: { name: erp-secrets, key: super-admin-dsn } }
+                - name: ENCRYPTION_KEY
+                  valueFrom: { secretKeyRef: { name: erp-secrets, key: encryption-key } }

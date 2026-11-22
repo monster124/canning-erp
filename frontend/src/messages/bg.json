@@ -1,0 +1,439 @@
+{
+  "nav": {
+    "dashboard": "Табло",
+    "masters": "Основни данни",
+    "products": "Артикули",
+    "inventory": "Склад",
+    "balances": "Наличности",
+    "receipts": "Приемания",
+    "issues": "Отписвания",
+    "production": "Производство",
+    "orders": "Поръчки",
+    "procurement": "Доставки",
+    "reports": "Доклади",
+    "traceability": "Проследяемост",
+    "mobile": "Мобилен склад"
+  },
+  "notFound": {
+    "title": "Страницата не е намерена",
+    "description": "Заявената страница не съществува или е преместена",
+    "backHome": "Към началната страница"
+  },
+  "login": {
+    "title": "Вход в системата",
+    "subtitle": "Canning ERP — консервно производство",
+    "email": "Имейл",
+    "password": "Парола",
+    "submit": "Влез",
+    "loading": "Влизане…",
+    "success": "Добре дошли",
+    "errors": {
+      "invalidCredentials": "Грешен имейл или парола",
+      "network": "Мрежова грешка. Проверете връзката"
+    }
+  },
+  "changePassword": {
+    "title": "Смяна на парола",
+    "subtitle": "Въведете текущата и новата парола",
+    "currentPassword": "Текуща парола",
+    "newPassword": "Нова парола",
+    "confirmPassword": "Потвърдете паролата",
+    "submit": "Смени паролата",
+    "loading": "Запазване…",
+    "success": "Паролата е сменена",
+    "errors": {
+      "generic": "Неуспешна смяна на паролата"
+    }
+  },
+  "header": {
+    "guest": "Гост",
+    "menu": "Потребителско меню",
+    "changePassword": "Смяна на парола",
+    "logout": "Изход"
+  },
+  "dashboard": {
+    "title": "Табло за управление",
+    "subtitle": "Ключови показатели за производството и склада",
+    "kpi": {
+      "productionToday": "Произведено днес",
+      "issuesToday": "Отписано днес",
+      "criticalLots": "Критични партии",
+      "openOrders": "Отворени поръчки"
+    },
+    "error": {
+      "title": "Неуспешно зареждане на таблото",
+      "description": "Опитайте да опресните страницата"
+    },
+    "charts": {
+      "production": "Производство",
+      "issues": "Отписвания"
+    },
+    "expiryTriage": {
+      "title": "Триаж на сроковете",
+      "all": "Всички партии",
+      "expired": "Изтекли",
+      "critical": "Критични",
+      "warning": "Внимание",
+      "ok": "Норма",
+      "level": {
+        "expired": "изтекла",
+        "critical": "критична",
+        "warning": "внимание",
+        "ok": "норма"
+      }
+    }
+  },
+  "products": {
+    "title": "Артикули",
+    "search": {
+      "placeholder": "Търсене по SKU или име…"
+    },
+    "actions": {
+      "create": "Нов артикул"
+    },
+    "table": {
+      "sku": "SKU",
+      "name": "Име",
+      "type": "Тип",
+      "uom": "М. ед.",
+      "status": "Статус",
+      "createdAt": "Създаден"
+    },
+    "status": {
+      "active": "Активен",
+      "inactive": "Неактивен"
+    },
+    "empty": {
+      "title": "Няма артикули",
+      "description": "Създайте първия артикул"
+    },
+    "form": {
+      "title": "Нов артикул",
+      "section": { "main": "Основно" },
+      "sku": "SKU",
+      "name": "Име",
+      "productType": "Тип артикул",
+      "uom": "Мерна единица (складова)",
+      "save": "Запази",
+      "saving": "Запазване…",
+      "cancel": "Отказ",
+      "success": "Артикулът е създаден",
+      "error": "Неуспешно създаване на артикул"
+    }
+  },
+  "inventory": {
+    "balances": {
+      "title": "Наличности по складове",
+      "table": {
+        "sku": "SKU",
+        "product": "Артикул",
+        "warehouse": "Склад",
+        "available": "На разположение",
+        "reserved": "Резервирано",
+        "free": "Свободно",
+        "value": "Стойност (WAC)"
+      },
+      "empty": {
+        "title": "Няма наличности",
+        "description": "Приемете стока, за да видите наличности"
+      }
+    },
+    "receipts": {
+      "title": "Приемни документи",
+      "actions": { "create": "Ново приемане" },
+      "table": {
+        "docNumber": "Документ",
+        "date": "Дата",
+        "supplier": "Доставчик",
+        "warehouse": "Склад",
+        "lines": "Редове",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Чернова",
+        "confirmed": "Проведен",
+        "cancelled": "Анулиран"
+      },
+      "empty": {
+        "title": "Няма приемания",
+        "description": "Създайте първия приемен документ"
+      },
+      "form": {
+        "title": "Ново приемане",
+        "section": { "header": "Заглавна част", "lines": "Редове" },
+        "warehouse": "Склад",
+        "supplier": "Доставчик",
+        "product": "Артикул",
+        "quantity": "Количество",
+        "lotNumber": "Партида",
+        "expiryDate": "Срок на годност",
+        "unitCost": "Цена за бр.",
+        "addLine": "Добави ред",
+        "removeLastLine": "Премахни ред",
+        "save": "Запази",
+        "saving": "Запазване…",
+        "cancel": "Отказ",
+        "success": "Приемането е създадено",
+        "error": "Неуспешно създаване на приемане"
+      }
+    },
+    "issues": {
+      "title": "Отписвания от склада",
+      "actions": { "create": "Ново отписване" },
+      "table": {
+        "docNumber": "Документ",
+        "date": "Дата",
+        "warehouse": "Склад",
+        "lines": "Редове",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Чернова",
+        "confirmed": "Проведен",
+        "cancelled": "Анулиран"
+      },
+      "empty": {
+        "title": "Няма отписвания",
+        "description": "Създайте първото отписване"
+      },
+      "form": {
+        "title": "Ново отписване",
+        "section": { "header": "Заглавна част", "lines": "Редове" },
+        "warehouse": "Склад",
+        "location": "Локация",
+        "product": "Артикул",
+        "quantity": "Количество",
+        "uom": "М. ед.",
+        "addLine": "Добави ред",
+        "issue": "Отпиши",
+        "saving": "Обработваме…",
+        "cancel": "Отказ",
+        "success": "Отписването е проведено",
+        "error": "Неуспешно отписване",
+        "fefo": { "previewTitle": "План за отписване по партии (FEFO)" },
+        "confirm": {
+          "title": "Потвърдете отписването"
+        }
+      }
+    }
+  },
+  "fefo": {
+    "allocation": {
+      "title": "Разпределение по партии (FEFO)",
+      "lot": "Партида",
+      "expiry": "Срок на годност",
+      "quantity": "Количество",
+      "uom": "М. ед.",
+      "partial": "частично",
+      "totalAllocated": "Общо за отписване"
+    },
+    "days": {
+      "expired": "изтекла",
+      "left": "{count} дн."
+    }
+  },
+  "confirmIssueWithLots": {
+    "title": "Отписването ще бъде разпределено по партии:",
+    "lotsCount": "Засегнати партии: {count}",
+    "warning": "Прегледайте партидите и сроковете преди потвърждение"
+  },
+  "production": {
+    "orders": {
+      "title": "Производствени поръчки",
+      "table": {
+        "orderNumber": "Поръчка",
+        "product": "Продукт",
+        "qty": "Количество",
+        "plannedStart": "Начало (план)",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Чернова",
+        "planned": "Планирана",
+        "in_progress": "В работа",
+        "completed": "Завършена",
+        "cancelled": "Анулирана"
+      },
+      "empty": {
+        "title": "Няма поръчки",
+        "description": "Създайте производствена поръчка"
+      }
+    }
+  },
+  "procurement": {
+    "orders": {
+      "title": "Поръчки към доставчици",
+      "table": {
+        "poNumber": "Поръчка",
+        "supplier": "Доставчик",
+        "expectedDate": "Очаквана",
+        "total": "Сума",
+        "lines": "Редове",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Чернова",
+        "sent": "Изпратена",
+        "confirmed": "Потвърдена",
+        "received": "Приета",
+        "cancelled": "Анулирана",
+        "closed": "Затворена"
+      },
+      "empty": {
+        "title": "Няма поръчки",
+        "description": "Създайте поръчка или одобрете MRP-препоръка"
+      }
+    }
+  },
+  "reports": {
+    "title": "Доклади",
+    "period": {
+      "week": "Седмица",
+      "month": "Месец",
+      "quarter": "Тримесечие"
+    },
+    "production": { "title": "Производство" },
+    "valuation": { "title": "Оценка на запасите (WAC)" },
+    "expiry": {
+      "title": "Срокове на годност",
+      "expired": "Изтекли",
+      "critical": "Критични (<7 дн.)",
+      "warning": "Внимание (<30 дн.)",
+      "ok": "Норма"
+    },
+    "error": {
+      "title": "Неуспешно зареждане на доклада",
+      "description": "Опитайте по-късно"
+    }
+  },
+  "traceability": {
+    "title": "Проследяемост на партии",
+    "search": {
+      "title": "Търсене",
+      "entityType": "Тип обект",
+      "lot": "Партида",
+      "product": "Артикул",
+      "entityId": "ID или номер",
+      "direction": "Посока",
+      "forward": "Напред (към експедиции)",
+      "backward": "Назад (към доставчици)",
+      "submit": "Проследи"
+    },
+    "result": { "title": "Верига" },
+    "tree": {
+      "qty": "Кол.",
+      "expand": "Разгъни",
+      "collapse": "Свий",
+      "nodeType": {
+        "lot": "Партида",
+        "production": "Производство",
+        "shipment": "Експедиция"
+      }
+    },
+    "error": {
+      "title": "Нищо не е намерено",
+      "description": "Проверете ID на партидата или артикула"
+    }
+  },
+  "mobile": {
+    "scan": {
+      "title": "Сканиране",
+      "scanner": { "label": "Сканирай баркод" },
+      "scanned": "Сканирано",
+      "product": { "found": "Артикулът е намерен" },
+      "notFound": "Артикулът не е намерен",
+      "actions": {
+        "receive": "Приеми",
+        "issue": "Отпиши"
+      }
+    },
+    "receive": {
+      "title": "Приемане",
+      "section": { "details": "Данни за приемане" },
+      "warehouse": "Склад",
+      "quantity": "Количество",
+      "lotNumber": "Партида",
+      "expiryDate": "Срок на годност",
+      "submit": "Приеми в склада"
+    },
+    "issue": {
+      "title": "Отписване",
+      "section": { "details": "Данни за отписване" },
+      "warehouse": "Склад",
+      "quantity": "Количество",
+      "submit": "Отпиши",
+      "fefo": { "previewTitle": "FEFO: партии за отписване" },
+      "confirm": {
+        "title": "Потвърдете отписването",
+        "lotsCount": "Партии: {count}"
+      }
+    },
+    "transfer": {
+      "title": "Преместване",
+      "section": { "details": "Данни за преместване" },
+      "from": "От склад",
+      "to": "Към склад",
+      "quantity": "Количество",
+      "sameWarehouseError": "Складът-източник и складът-получател съвпадат",
+      "submit": "Премести"
+    },
+    "count": {
+      "title": "Инвентаризация",
+      "section": { "warehouse": "Склад" },
+      "systemQty": "По системата",
+      "factQty": "Факт",
+      "submit": "Изпрати резултатите"
+    },
+    "sync": {
+      "title": "Синхронизация",
+      "queueSize": "В опашка: {count}",
+      "syncNow": "Синхронизирай",
+      "syncing": "Синхронизираме…",
+      "empty": "Опашката е празна — всичко е изпратено",
+      "createdAt": "Създадено в {time}",
+      "attempts": "Опита: {count}",
+      "status": {
+        "pending": "Чака",
+        "failed": "Грешка"
+      }
+    },
+    "offline": {
+      "online": "Онлайн",
+      "offline": "Офлайн — промените се съхраняват локално",
+      "queued": "В опашка: {count}"
+    },
+    "nav": {
+      "scan": "Скан",
+      "receive": "Прием",
+      "issue": "Отпис",
+      "transfer": "Преместване",
+      "sync": "Синк"
+    },
+    "scanner": {
+      "start": "Включи камерата",
+      "stop": "Спри",
+      "manual": "Ръчно въвеждане / скенер",
+      "submit": "Изпрати",
+      "unsupported": "Сканирането не се поддържа от този браузър",
+      "cameraError": "Няма достъп до камерата"
+    }
+  },
+  "common": {
+    "confirm": {
+      "cancel": "Отказ",
+      "confirm": "Потвърди",
+      "loading": "Обработваме…"
+    }
+  },
+  "validation": {
+    "emailRequired": "Имейлът е задължителен",
+    "emailInvalid": "Невалиден имейл",
+    "passwordRequired": "Паролата е задължителна",
+    "passwordMin": "Минимум 10 символа",
+    "passwordUpper": "Необходима е главна буква",
+    "passwordLower": "Необходима е малка буква",
+    "passwordDigit": "Необходима е цифра",
+    "passwordMatch": "Паролите не съвпадат",
+    "passwordDifferent": "Новата парола трябва да се различава от текущата"
+  }
+}

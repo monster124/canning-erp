@@ -1,0 +1,439 @@
+{
+  "nav": {
+    "dashboard": "Панель",
+    "masters": "Мастер-данные",
+    "products": "Товары",
+    "inventory": "Склад",
+    "balances": "Остатки",
+    "receipts": "Приходы",
+    "issues": "Списания",
+    "production": "Производство",
+    "orders": "Заказы",
+    "procurement": "Закупки",
+    "reports": "Отчёты",
+    "traceability": "Трассировка",
+    "mobile": "Мобильный склад"
+  },
+  "notFound": {
+    "title": "Страница не найдена",
+    "description": "Запрошенная страница не существует или была перемещена",
+    "backHome": "На главную"
+  },
+  "login": {
+    "title": "Вход в систему",
+    "subtitle": "Canning ERP — консервное производство",
+    "email": "Email",
+    "password": "Пароль",
+    "submit": "Войти",
+    "loading": "Входим…",
+    "success": "Добро пожаловать",
+    "errors": {
+      "invalidCredentials": "Неверный email или пароль",
+      "network": "Ошибка сети. Проверьте подключение"
+    }
+  },
+  "changePassword": {
+    "title": "Смена пароля",
+    "subtitle": "Введите текущий и новый пароль",
+    "currentPassword": "Текущий пароль",
+    "newPassword": "Новый пароль",
+    "confirmPassword": "Подтвердите пароль",
+    "submit": "Сменить пароль",
+    "loading": "Сохраняем…",
+    "success": "Пароль изменён",
+    "errors": {
+      "generic": "Не удалось изменить пароль"
+    }
+  },
+  "header": {
+    "guest": "Гость",
+    "menu": "Меню пользователя",
+    "changePassword": "Смена пароля",
+    "logout": "Выйти"
+  },
+  "dashboard": {
+    "title": "Панель управления",
+    "subtitle": "Ключевые показатели производства и склада",
+    "kpi": {
+      "productionToday": "Выработка сегодня",
+      "issuesToday": "Списания сегодня",
+      "criticalLots": "Критические партии",
+      "openOrders": "Открытые заказы"
+    },
+    "error": {
+      "title": "Не удалось загрузить панель",
+      "description": "Попробуйте обновить страницу"
+    },
+    "charts": {
+      "production": "Выработка",
+      "issues": "Списания"
+    },
+    "expiryTriage": {
+      "title": "Триаж сроков годности",
+      "all": "Все партии",
+      "expired": "Просрочено",
+      "critical": "Критично",
+      "warning": "Внимание",
+      "ok": "Норма",
+      "level": {
+        "expired": "просрочено",
+        "critical": "критично",
+        "warning": "внимание",
+        "ok": "норма"
+      }
+    }
+  },
+  "products": {
+    "title": "Товары",
+    "search": {
+      "placeholder": "Поиск по SKU или названию…"
+    },
+    "actions": {
+      "create": "Новый товар"
+    },
+    "table": {
+      "sku": "SKU",
+      "name": "Название",
+      "type": "Тип",
+      "uom": "Ед. изм.",
+      "status": "Статус",
+      "createdAt": "Создан"
+    },
+    "status": {
+      "active": "Активен",
+      "inactive": "Неактивен"
+    },
+    "empty": {
+      "title": "Товаров нет",
+      "description": "Создайте первый товар"
+    },
+    "form": {
+      "title": "Новый товар",
+      "section": { "main": "Основное" },
+      "sku": "SKU",
+      "name": "Название",
+      "productType": "Тип товара",
+      "uom": "Единица измерения (складская)",
+      "save": "Сохранить",
+      "saving": "Сохраняем…",
+      "cancel": "Отмена",
+      "success": "Товар создан",
+      "error": "Не удалось создать товар"
+    }
+  },
+  "inventory": {
+    "balances": {
+      "title": "Остатки на складах",
+      "table": {
+        "sku": "SKU",
+        "product": "Товар",
+        "warehouse": "Склад",
+        "available": "Доступно",
+        "reserved": "Зарезервировано",
+        "free": "Свободно",
+        "value": "Стоимость (WAC)"
+      },
+      "empty": {
+        "title": "Остатков нет",
+        "description": "Приемите товар на склад, чтобы увидеть остатки"
+      }
+    },
+    "receipts": {
+      "title": "Приходные документы",
+      "actions": { "create": "Новый приход" },
+      "table": {
+        "docNumber": "Документ",
+        "date": "Дата",
+        "supplier": "Поставщик",
+        "warehouse": "Склад",
+        "lines": "Строк",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Черновик",
+        "confirmed": "Проведён",
+        "cancelled": "Отменён"
+      },
+      "empty": {
+        "title": "Приходов нет",
+        "description": "Создайте первый приходный документ"
+      },
+      "form": {
+        "title": "Новый приход",
+        "section": { "header": "Шапка документа", "lines": "Строки" },
+        "warehouse": "Склад",
+        "supplier": "Поставщик",
+        "product": "Товар",
+        "quantity": "Количество",
+        "lotNumber": "Партия",
+        "expiryDate": "Срок годности",
+        "unitCost": "Цена за ед.",
+        "addLine": "Добавить строку",
+        "removeLastLine": "Убрать строку",
+        "save": "Сохранить",
+        "saving": "Сохраняем…",
+        "cancel": "Отмена",
+        "success": "Приход создан",
+        "error": "Не удалось создать приход"
+      }
+    },
+    "issues": {
+      "title": "Списания со склада",
+      "actions": { "create": "Новое списание" },
+      "table": {
+        "docNumber": "Документ",
+        "date": "Дата",
+        "warehouse": "Склад",
+        "lines": "Строк",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Черновик",
+        "confirmed": "Проведён",
+        "cancelled": "Отменён"
+      },
+      "empty": {
+        "title": "Списаний нет",
+        "description": "Создайте первое списание"
+      },
+      "form": {
+        "title": "Новое списание",
+        "section": { "header": "Шапка документа", "lines": "Строки" },
+        "warehouse": "Склад",
+        "location": "Локация",
+        "product": "Товар",
+        "quantity": "Количество",
+        "uom": "Ед. изм.",
+        "addLine": "Добавить строку",
+        "issue": "Списать",
+        "saving": "Проводим…",
+        "cancel": "Отмена",
+        "success": "Списание проведено",
+        "error": "Не удалось провести списание",
+        "fefo": { "previewTitle": "План списания по партиям (FEFO)" },
+        "confirm": {
+          "title": "Подтвердить списание"
+        }
+      }
+    }
+  },
+  "fefo": {
+    "allocation": {
+      "title": "Аллокация по партиям (FEFO)",
+      "lot": "Партия",
+      "expiry": "Срок годности",
+      "quantity": "Количество",
+      "uom": "Ед. изм.",
+      "partial": "частично",
+      "totalAllocated": "Итого списывается"
+    },
+    "days": {
+      "expired": "просрочено",
+      "left": "{count} дн."
+    }
+  },
+  "confirmIssueWithLots": {
+    "title": "Списание будет выполнено по партиям:",
+    "lotsCount": "Затрагивается партий: {count}",
+    "warning": "Проверьте партии и сроки годности перед подтверждением"
+  },
+  "production": {
+    "orders": {
+      "title": "Производственные заказы",
+      "table": {
+        "orderNumber": "Заказ",
+        "product": "Продукция",
+        "qty": "Количество",
+        "plannedStart": "Начало (план)",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Черновик",
+        "planned": "Запланирован",
+        "in_progress": "В работе",
+        "completed": "Завершён",
+        "cancelled": "Отменён"
+      },
+      "empty": {
+        "title": "Заказов нет",
+        "description": "Создайте производственный заказ"
+      }
+    }
+  },
+  "procurement": {
+    "orders": {
+      "title": "Заказы поставщикам",
+      "table": {
+        "poNumber": "Заказ",
+        "supplier": "Поставщик",
+        "expectedDate": "Ожидается",
+        "total": "Сумма",
+        "lines": "Строк",
+        "status": "Статус"
+      },
+      "status": {
+        "draft": "Черновик",
+        "sent": "Отправлен",
+        "confirmed": "Подтверждён",
+        "received": "Принят",
+        "cancelled": "Отменён",
+        "closed": "Закрыт"
+      },
+      "empty": {
+        "title": "Заказов нет",
+        "description": "Создайте заказ или утвердите рекомендацию MRP"
+      }
+    }
+  },
+  "reports": {
+    "title": "Отчёты",
+    "period": {
+      "week": "Неделя",
+      "month": "Месяц",
+      "quarter": "Квартал"
+    },
+    "production": { "title": "Производство" },
+    "valuation": { "title": "Оценка запасов (WAC)" },
+    "expiry": {
+      "title": "Сроки годности",
+      "expired": "Просрочено",
+      "critical": "Критично (<7 дн.)",
+      "warning": "Внимание (<30 дн.)",
+      "ok": "Норма"
+    },
+    "error": {
+      "title": "Не удалось загрузить отчёт",
+      "description": "Попробуйте позже"
+    }
+  },
+  "traceability": {
+    "title": "Трассировка партий",
+    "search": {
+      "title": "Поиск",
+      "entityType": "Тип объекта",
+      "lot": "Партия",
+      "product": "Товар",
+      "entityId": "ID или номер",
+      "direction": "Направление",
+      "forward": "Вперёд (к отгрузкам)",
+      "backward": "Назад (к поставщикам)",
+      "submit": "Трассировать"
+    },
+    "result": { "title": "Цепочка" },
+    "tree": {
+      "qty": "Кол-во",
+      "expand": "Развернуть",
+      "collapse": "Свернуть",
+      "nodeType": {
+        "lot": "Партия",
+        "production": "Производство",
+        "shipment": "Отгрузка"
+      }
+    },
+    "error": {
+      "title": "Ничего не найдено",
+      "description": "Проверьте ID партии или товара"
+    }
+  },
+  "mobile": {
+    "scan": {
+      "title": "Сканирование",
+      "scanner": { "label": "Сканировать штрихкод" },
+      "scanned": "Отсканировано",
+      "product": { "found": "Товар найден" },
+      "notFound": "Товар не найден",
+      "actions": {
+        "receive": "Принять",
+        "issue": "Списать"
+      }
+    },
+    "receive": {
+      "title": "Приёмка",
+      "section": { "details": "Данные приёмки" },
+      "warehouse": "Склад",
+      "quantity": "Количество",
+      "lotNumber": "Партия",
+      "expiryDate": "Срок годности",
+      "submit": "Принять на склад"
+    },
+    "issue": {
+      "title": "Списание",
+      "section": { "details": "Данные списания" },
+      "warehouse": "Склад",
+      "quantity": "Количество",
+      "submit": "Списать",
+      "fefo": { "previewTitle": "FEFO: партии к списанию" },
+      "confirm": {
+        "title": "Подтвердить списание",
+        "lotsCount": "Партий: {count}"
+      }
+    },
+    "transfer": {
+      "title": "Перемещение",
+      "section": { "details": "Данные перемещения" },
+      "from": "Со склада",
+      "to": "На склад",
+      "quantity": "Количество",
+      "sameWarehouseError": "Склады отправления и назначения совпадают",
+      "submit": "Переместить"
+    },
+    "count": {
+      "title": "Инвентаризация",
+      "section": { "warehouse": "Склад" },
+      "systemQty": "По системе",
+      "factQty": "Факт",
+      "submit": "Отправить результаты"
+    },
+    "sync": {
+      "title": "Синхронизация",
+      "queueSize": "В очереди: {count}",
+      "syncNow": "Синхронизировать",
+      "syncing": "Синхронизируем…",
+      "empty": "Очередь пуста — все данные отправлены",
+      "createdAt": "Создано в {time}",
+      "attempts": "Попыток: {count}",
+      "status": {
+        "pending": "Ожидает",
+        "failed": "Ошибка"
+      }
+    },
+    "offline": {
+      "online": "Онлайн",
+      "offline": "Оффлайн — изменения сохранятся локально",
+      "queued": "В очереди: {count}"
+    },
+    "nav": {
+      "scan": "Скан",
+      "receive": "Приём",
+      "issue": "Списание",
+      "transfer": "Перемещение",
+      "sync": "Синк"
+    },
+    "scanner": {
+      "start": "Включить камеру",
+      "stop": "Остановить",
+      "manual": "Ручной ввод / сканер",
+      "submit": "Отправить",
+      "unsupported": "Скан-поддержка недоступна в этом браузере",
+      "cameraError": "Не удалось получить доступ к камере"
+    }
+  },
+  "common": {
+    "confirm": {
+      "cancel": "Отмена",
+      "confirm": "Подтвердить",
+      "loading": "Обрабатываем…"
+    }
+  },
+  "validation": {
+    "emailRequired": "Email обязателен",
+    "emailInvalid": "Некорректный email",
+    "passwordRequired": "Пароль обязателен",
+    "passwordMin": "Минимум 10 символов",
+    "passwordUpper": "Нужна заглавная буква",
+    "passwordLower": "Нужна строчная буква",
+    "passwordDigit": "Нужна цифра",
+    "passwordMatch": "Пароли не совпадают",
+    "passwordDifferent": "Новый пароль не должен совпадать с текущим"
+  }
+}

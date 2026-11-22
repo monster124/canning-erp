@@ -1,0 +1,134 @@
+# deployments/docker/docker-compose.yml
+# Запускать из корня репозитория:
+#   docker compose -f deployments/docker/docker-compose.yml up -d --wait
+#   make demo-env
+
+name: canning-erp
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_MAINT_USER:-erp}
+      POSTGRES_PASSWORD: ${DB_MAINT_PASS:-erp}
+      POSTGRES_DB: erp_super
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_MAINT_USER:-erp} -d erp_super"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: ../deployments/docker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      SUPER_ADMIN_DSN: postgres://${DB_MAINT_USER:-erp}:${DB_MAINT_PASS:-erp}@postgres:5432/erp_super?sslmode=disable
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_MAINT_USER: ${DB_MAINT_USER:-erp}
+      DB_MAINT_PASS: ${DB_MAINT_PASS:-erp}
+      TENANT_MIGRATIONS_PATH: /app/migrations/tenant
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me-32b-minimum!!}
+      JWT_SUPERADMIN_SECRET: ${JWT_SUPERADMIN_SECRET:-dev-sa-jwt-secret-change-me-32b!!!!}
+      RATE_LIMITER_TYPE: redis
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ""
+      REDIS_DB: "0"
+      TENANT_CACHE_SIZE: "256"
+      TENANT_CACHE_TTL_SEC: "60"
+      IDEMPOTENCY_STALE_SEC: "86400"
+      ALLOWED_ORIGINS: http://localhost:3000
+      PORT: "8080"
+    volumes:
+      - ../../backend/migrations:/app/migrations:ro
+      - ../../backend/assets:/app/assets:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: ../deployments/docker/Front/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      BACKEND_URL: http://backend:8080
+      NEXT_PUBLIC_API_URL: http://localhost:8080
+      NEXT_PUBLIC_SW_ENABLED: "true"
+      NEXT_PUBLIC_DEFAULT_TENANT: demo
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - backend
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:

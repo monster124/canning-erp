@@ -1,0 +1,26 @@
+# .github/workflows/dr-test.yml
+name: DR Test (weekly)
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"  # понедельник 06:00
+  workflow_dispatch:
+
+jobs:
+  restore-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore test
+        run: ./scripts/restore-test.sh demo
+        env:
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      - name: Alert on failure
+        if: failure()
+        run: |
+          curl -s -X POST "$SLACK_WEBHOOK" -d \
+            '{"text":"🚨 DR TEST FAILED — восстановление тенанта не работает!"}'
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}

@@ -1,0 +1,10 @@
+package: oapi
+generate:
+  # std-http-server: методы вида (w, r) — совместимо с Go 1.22 ServeMux
+  std-http-server: true
+  strict-server: false
+  models: true
+  embedded-spec: true
+output: internal/interfaces/http/oapi/server.gen.go
+output-options:
+  skip-prune: false

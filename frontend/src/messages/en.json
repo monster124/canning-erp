@@ -1,0 +1,439 @@
+{
+  "nav": {
+    "dashboard": "Dashboard",
+    "masters": "Master data",
+    "products": "Products",
+    "inventory": "Inventory",
+    "balances": "Balances",
+    "receipts": "Receipts",
+    "issues": "Issues",
+    "production": "Production",
+    "orders": "Orders",
+    "procurement": "Procurement",
+    "reports": "Reports",
+    "traceability": "Traceability",
+    "mobile": "Mobile warehouse"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "description": "The requested page does not exist or has been moved",
+    "backHome": "Back home"
+  },
+  "login": {
+    "title": "Sign in",
+    "subtitle": "Canning ERP — food production",
+    "email": "Email",
+    "password": "Password",
+    "submit": "Sign in",
+    "loading": "Signing in…",
+    "success": "Welcome",
+    "errors": {
+      "invalidCredentials": "Invalid email or password",
+      "network": "Network error. Check your connection"
+    }
+  },
+  "changePassword": {
+    "title": "Change password",
+    "subtitle": "Enter your current and new password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "submit": "Change password",
+    "loading": "Saving…",
+    "success": "Password changed",
+    "errors": {
+      "generic": "Failed to change password"
+    }
+  },
+  "header": {
+    "guest": "Guest",
+    "menu": "User menu",
+    "changePassword": "Change password",
+    "logout": "Sign out"
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "subtitle": "Key production and warehouse metrics",
+    "kpi": {
+      "productionToday": "Produced today",
+      "issuesToday": "Issued today",
+      "criticalLots": "Critical lots",
+      "openOrders": "Open orders"
+    },
+    "error": {
+      "title": "Failed to load dashboard",
+      "description": "Try refreshing the page"
+    },
+    "charts": {
+      "production": "Production",
+      "issues": "Issues"
+    },
+    "expiryTriage": {
+      "title": "Expiry triage",
+      "all": "All lots",
+      "expired": "Expired",
+      "critical": "Critical",
+      "warning": "Warning",
+      "ok": "OK",
+      "level": {
+        "expired": "expired",
+        "critical": "critical",
+        "warning": "warning",
+        "ok": "ok"
+      }
+    }
+  },
+  "products": {
+    "title": "Products",
+    "search": {
+      "placeholder": "Search by SKU or name…"
+    },
+    "actions": {
+      "create": "New product"
+    },
+    "table": {
+      "sku": "SKU",
+      "name": "Name",
+      "type": "Type",
+      "uom": "UoM",
+      "status": "Status",
+      "createdAt": "Created"
+    },
+    "status": {
+      "active": "Active",
+      "inactive": "Inactive"
+    },
+    "empty": {
+      "title": "No products",
+      "description": "Create your first product"
+    },
+    "form": {
+      "title": "New product",
+      "section": { "main": "Main" },
+      "sku": "SKU",
+      "name": "Name",
+      "productType": "Product type",
+      "uom": "Inventory UoM",
+      "save": "Save",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "success": "Product created",
+      "error": "Failed to create product"
+    }
+  },
+  "inventory": {
+    "balances": {
+      "title": "Stock balances",
+      "table": {
+        "sku": "SKU",
+        "product": "Product",
+        "warehouse": "Warehouse",
+        "available": "Available",
+        "reserved": "Reserved",
+        "free": "Free",
+        "value": "Value (WAC)"
+      },
+      "empty": {
+        "title": "No balances",
+        "description": "Receive stock to see balances"
+      }
+    },
+    "receipts": {
+      "title": "Receipt documents",
+      "actions": { "create": "New receipt" },
+      "table": {
+        "docNumber": "Document",
+        "date": "Date",
+        "supplier": "Supplier",
+        "warehouse": "Warehouse",
+        "lines": "Lines",
+        "status": "Status"
+      },
+      "status": {
+        "draft": "Draft",
+        "confirmed": "Confirmed",
+        "cancelled": "Cancelled"
+      },
+      "empty": {
+        "title": "No receipts",
+        "description": "Create your first receipt document"
+      },
+      "form": {
+        "title": "New receipt",
+        "section": { "header": "Document header", "lines": "Lines" },
+        "warehouse": "Warehouse",
+        "supplier": "Supplier",
+        "product": "Product",
+        "quantity": "Quantity",
+        "lotNumber": "Lot",
+        "expiryDate": "Expiry date",
+        "unitCost": "Unit cost",
+        "addLine": "Add line",
+        "removeLastLine": "Remove line",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "success": "Receipt created",
+        "error": "Failed to create receipt"
+      }
+    },
+    "issues": {
+      "title": "Issue documents",
+      "actions": { "create": "New issue" },
+      "table": {
+        "docNumber": "Document",
+        "date": "Date",
+        "warehouse": "Warehouse",
+        "lines": "Lines",
+        "status": "Status"
+      },
+      "status": {
+        "draft": "Draft",
+        "confirmed": "Confirmed",
+        "cancelled": "Cancelled"
+      },
+      "empty": {
+        "title": "No issues",
+        "description": "Create your first issue"
+      },
+      "form": {
+        "title": "New issue",
+        "section": { "header": "Document header", "lines": "Lines" },
+        "warehouse": "Warehouse",
+        "location": "Location",
+        "product": "Product",
+        "quantity": "Quantity",
+        "uom": "UoM",
+        "addLine": "Add line",
+        "issue": "Issue",
+        "saving": "Processing…",
+        "cancel": "Cancel",
+        "success": "Issue confirmed",
+        "error": "Failed to process issue",
+        "fefo": { "previewTitle": "FEFO allocation plan" },
+        "confirm": {
+          "title": "Confirm issue"
+        }
+      }
+    }
+  },
+  "fefo": {
+    "allocation": {
+      "title": "FEFO allocation",
+      "lot": "Lot",
+      "expiry": "Expiry",
+      "quantity": "Quantity",
+      "uom": "UoM",
+      "partial": "partial",
+      "totalAllocated": "Total to issue"
+    },
+    "days": {
+      "expired": "expired",
+      "left": "{count} d"
+    }
+  },
+  "confirmIssueWithLots": {
+    "title": "The issue will be allocated across lots:",
+    "lotsCount": "Lots affected: {count}",
+    "warning": "Review lots and expiry dates before confirming"
+  },
+  "production": {
+    "orders": {
+      "title": "Production orders",
+      "table": {
+        "orderNumber": "Order",
+        "product": "Product",
+        "qty": "Quantity",
+        "plannedStart": "Planned start",
+        "status": "Status"
+      },
+      "status": {
+        "draft": "Draft",
+        "planned": "Planned",
+        "in_progress": "In progress",
+        "completed": "Completed",
+        "cancelled": "Cancelled"
+      },
+      "empty": {
+        "title": "No orders",
+        "description": "Create a production order"
+      }
+    }
+  },
+  "procurement": {
+    "orders": {
+      "title": "Purchase orders",
+      "table": {
+        "poNumber": "PO",
+        "supplier": "Supplier",
+        "expectedDate": "Expected",
+        "total": "Total",
+        "lines": "Lines",
+        "status": "Status"
+      },
+      "status": {
+        "draft": "Draft",
+        "sent": "Sent",
+        "confirmed": "Confirmed",
+        "received": "Received",
+        "cancelled": "Cancelled",
+        "closed": "Closed"
+      },
+      "empty": {
+        "title": "No purchase orders",
+        "description": "Create a PO or approve an MRP recommendation"
+      }
+    }
+  },
+  "reports": {
+    "title": "Reports",
+    "period": {
+      "week": "Week",
+      "month": "Month",
+      "quarter": "Quarter"
+    },
+    "production": { "title": "Production" },
+    "valuation": { "title": "Stock valuation (WAC)" },
+    "expiry": {
+      "title": "Expiry",
+      "expired": "Expired",
+      "critical": "Critical (<7 d)",
+      "warning": "Warning (<30 d)",
+      "ok": "OK"
+    },
+    "error": {
+      "title": "Failed to load report",
+      "description": "Try again later"
+    }
+  },
+  "traceability": {
+    "title": "Lot traceability",
+    "search": {
+      "title": "Search",
+      "entityType": "Entity type",
+      "lot": "Lot",
+      "product": "Product",
+      "entityId": "ID or number",
+      "direction": "Direction",
+      "forward": "Forward (to shipments)",
+      "backward": "Backward (to suppliers)",
+      "submit": "Trace"
+    },
+    "result": { "title": "Chain" },
+    "tree": {
+      "qty": "Qty",
+      "expand": "Expand",
+      "collapse": "Collapse",
+      "nodeType": {
+        "lot": "Lot",
+        "production": "Production",
+        "shipment": "Shipment"
+      }
+    },
+    "error": {
+      "title": "Nothing found",
+      "description": "Check the lot or product ID"
+    }
+  },
+  "mobile": {
+    "scan": {
+      "title": "Scan",
+      "scanner": { "label": "Scan barcode" },
+      "scanned": "Scanned",
+      "product": { "found": "Product found" },
+      "notFound": "Product not found",
+      "actions": {
+        "receive": "Receive",
+        "issue": "Issue"
+      }
+    },
+    "receive": {
+      "title": "Receive",
+      "section": { "details": "Receipt details" },
+      "warehouse": "Warehouse",
+      "quantity": "Quantity",
+      "lotNumber": "Lot",
+      "expiryDate": "Expiry date",
+      "submit": "Receive to stock"
+    },
+    "issue": {
+      "title": "Issue",
+      "section": { "details": "Issue details" },
+      "warehouse": "Warehouse",
+      "quantity": "Quantity",
+      "submit": "Issue",
+      "fefo": { "previewTitle": "FEFO: lots to issue" },
+      "confirm": {
+        "title": "Confirm issue",
+        "lotsCount": "Lots: {count}"
+      }
+    },
+    "transfer": {
+      "title": "Transfer",
+      "section": { "details": "Transfer details" },
+      "from": "From warehouse",
+      "to": "To warehouse",
+      "quantity": "Quantity",
+      "sameWarehouseError": "Source and destination warehouses are the same",
+      "submit": "Transfer"
+    },
+    "count": {
+      "title": "Stock count",
+      "section": { "warehouse": "Warehouse" },
+      "systemQty": "System",
+      "factQty": "Counted",
+      "submit": "Submit results"
+    },
+    "sync": {
+      "title": "Sync",
+      "queueSize": "In queue: {count}",
+      "syncNow": "Sync now",
+      "syncing": "Syncing…",
+      "empty": "Queue is empty — all data sent",
+      "createdAt": "Created at {time}",
+      "attempts": "Attempts: {count}",
+      "status": {
+        "pending": "Pending",
+        "failed": "Failed"
+      }
+    },
+    "offline": {
+      "online": "Online",
+      "offline": "Offline — changes are saved locally",
+      "queued": "Queued: {count}"
+    },
+    "nav": {
+      "scan": "Scan",
+      "receive": "Receive",
+      "issue": "Issue",
+      "transfer": "Transfer",
+      "sync": "Sync"
+    },
+    "scanner": {
+      "start": "Start camera",
+      "stop": "Stop",
+      "manual": "Manual input / scanner",
+      "submit": "Submit",
+      "unsupported": "Scanning is not supported in this browser",
+      "cameraError": "Could not access camera"
+    }
+  },
+  "common": {
+    "confirm": {
+      "cancel": "Cancel",
+      "confirm": "Confirm",
+      "loading": "Processing…"
+    }
+  },
+  "validation": {
+    "emailRequired": "Email is required",
+    "emailInvalid": "Invalid email",
+    "passwordRequired": "Password is required",
+    "passwordMin": "At least 10 characters",
+    "passwordUpper": "An uppercase letter is required",
+    "passwordLower": "A lowercase letter is required",
+    "passwordDigit": "A digit is required",
+    "passwordMatch": "Passwords do not match",
+    "passwordDifferent": "New password must differ from current"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "scripts": {
+    "generate:api": "openapi-typescript ../openapi/swagger.yaml -o src/lib/api/generated.ts",
+    "lint:api": "npx @stoplight/spectral-cli lint ../openapi/swagger.yaml -r ../openapi/.spectral.yaml"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.0.0",
+    "@stoplight/spectral-cli": "^6.11.0"
+  }
+}

@@ -1,0 +1,48 @@
+extends: ["spectral:oas", "spectral:asyncapi"]
+rules:
+  # Обязательные поля для каждого эндпоинта
+  oas3-operation-security-defined:
+    description: Каждый эндпоинт обязан объявлять security (даже пустой [])
+    severity: error
+  operation-operationId:
+    description: operationId обязателен (основа codegen)
+    severity: error
+  operation-tags:
+    description: Теги обязательны
+    severity: error
+  operation-summary:
+    description: Summary обязателен
+    severity: warn
+
+  # Кастомные правила проекта
+  uuid-format:
+    description: UUID-поля обязаны иметь format: uuid
+    given: "$..[?(@.type == 'string' && @.format == 'uuid')]"
+    then:
+      function: truthy
+    severity: off # информационно
+
+  no-nullable-required:
+    description: required-поля не могут быть nullable
+    given: "$.components.schemas.*"
+    then:
+      - function: schema
+        functionOptions:
+          schema:
+            type: object
+            properties:
+              required:
+                not:
+                  contains:
+                    type: string
+    severity: error
+
+  error-schema-consistency:
+    description: Все 4xx/5xx ответы используют компонент Error
+    given: "$.paths.*.*.responses[?(@property >= '400' && @property < '600')].content.application/json.schema"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          $ref: "#/components/schemas/Error"
+    severity: warn

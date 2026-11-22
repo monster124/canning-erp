@@ -1,0 +1,75 @@
+# CronJob: ежедневный бэкап всех БД тенантов
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+  namespace: erp-prod
+spec:
+  schedule: "0 2 * * *"  # Ежедневно в 02:00
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: pg-backup
+              image: postgres:16-alpine
+              env:
+                - name: SUPER_ADMIN_DSN
+                  valueFrom:
+                    secretKeyRef:
+                      name: erp-secrets
+                      key: super-admin-dsn
+                - name: BACKUP_S3_ENDPOINT
+                  value: "https://s3.amazonaws.com/erp-backups"
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-secrets
+                      key: aws-access-key
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: backup-secrets
+                      key: aws-secret-key
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -e
+                  DATE=$(date +%Y%m%d_%H%M%S)
+
+                  # Получаем список всех tenant БД
+                  TENANT_DBS=$(psql "$SUPER_ADMIN_DSN" -t -A -c "
+                    SELECT db_name FROM tenant_databases td
+                    JOIN tenants t ON t.id = td.tenant_id
+                    WHERE t.status = 'active'
+                  ")
+
+                  for DB_NAME in $TENANT_DBS; do
+                    echo "Backing up $DB_NAME..."
+
+                    # pg_dump с custom format (параллельное восстановление)
+                    pg_dump -h postgres-cluster -U erp_admin -d "$DB_NAME" \
+                      -Fc -Z6 --no-owner --no-privileges \
+                      -f "/tmp/${DB_NAME}_${DATE}.dump"
+
+                    # Загрузка в S3
+                    aws s3 cp "/tmp/${DB_NAME}_${DATE}.dump" \
+                      "s3://erp-backups/$(date +%Y/%m/%d)/${DB_NAME}_${DATE}.dump" \
+                      --endpoint-url "$BACKUP_S3_ENDPOINT"
+
+                    # Удаление локального файла
+                    rm "/tmp/${DB_NAME}_${DATE}.dump"
+
+                    echo "Backup completed: $DB_NAME"
+                  done
+
+                  # Очистка старых бэкапов (хранение 30 дней)
+                  aws s3 ls s3://erp-backups/ --recursive | \
+                    awk '$1 < "'$(date -d '30 days ago' +%Y-%m-%d)'" {print $4}' | \
+                    while read KEY; do
+                      aws s3 rm "s3://erp-backups/$KEY"
+                    done
+
+                  echo "All backups completed successfully"
+          restartPolicy: OnFailure

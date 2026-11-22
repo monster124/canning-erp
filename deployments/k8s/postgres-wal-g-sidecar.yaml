@@ -1,0 +1,53 @@
+# Sidecar-контейнер для непрерывной архивации WAL через WAL-G
+# Запускается в каждом PostgreSQL StatefulSet поде
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres-tenant-example
+spec:
+  template:
+    spec:
+      containers:
+        - name: postgres
+          env:
+            - name: ARCHIVE_MODE
+              value: "on"
+            - name: ARCHIVE_TIMEOUT
+              value: "60"
+            - name: WALG_S3_PREFIX
+              value: "s3://erp-backups/wal-g/tenant-example"
+            - name: WALG_COMPRESSION_METHOD
+              value: "lz4"
+          volumeMounts:
+            - name: wal-archive
+              mountPath: /var/lib/postgresql/wal-archive
+        - name: wal-g-sidecar
+          image: wal-g/wal-g:latest
+          env:
+            - name: WALG_S3_PREFIX
+              value: "s3://erp-backups/wal-g/tenant-example"
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-access-key
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: backup-secrets
+                  key: aws-secret-key
+          command:
+            - /bin/sh
+            - -c
+            - |
+              # WAL-G daemon: непрерывная загрузка WAL-файлов
+              while true; do
+                wal-g wal-push /var/lib/postgresql/wal-archive/*
+                sleep 30
+              done
+          volumeMounts:
+            - name: wal-archive
+              mountPath: /var/lib/postgresql/wal-archive
+      volumes:
+        - name: wal-archive
+          emptyDir: {}
