@@ -77,7 +77,7 @@ func (p *PDFExporterImpl) Export(
 	x := marginLeft
 	y := marginTop
 	for i, col := range columns {
-		pdf.RectFromUpperLeftWithStyle(x, y, w, h, "D")
+		pdf.RectFromUpperLeftWithStyle(x, y, 842, 595, "D")
 		pdf.SetX(x + 3)
 		pdf.SetY(y + 3)
 		pdf.Cell(nil, truncateText(col.Label, colWidths[i]-6))
@@ -106,7 +106,7 @@ func (p *PDFExporterImpl) Export(
 
 		x = marginLeft
 		for i, col := range columns {
-			pdf.RectFromUpperLeftWithStyle(x, y, w, h, "D")
+			pdf.RectFromUpperLeftWithStyle(x, y, 842, 595, "D")
 
 			val := formatValue(row[col.Field], locale)
 			text := truncateText(val, colWidths[i]-6)

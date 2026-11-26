@@ -101,6 +101,9 @@ type CountSheet struct {
 	ID          uuid.UUID
 	DocNumber   string
 	WarehouseID uuid.UUID
+	LocationID  *uuid.UUID
+	ProductID   *uuid.UUID
+	CountType   string
 	Status      DocStatus
 	Notes       string
 	CreatedBy   string
@@ -110,12 +113,15 @@ type CountSheet struct {
 }
 
 type CountLine struct {
-	ID         uuid.UUID
-	SheetID    uuid.UUID
-	LineNo     int
-	ProductID  uuid.UUID
-	SystemQty  float64
-	CountedQty float64
+	ID          uuid.UUID
+	SheetID     uuid.UUID
+	LineNo      int
+	ProductID   uuid.UUID
+	LocationID  uuid.UUID
+	UOMID       uuid.UUID
+	SystemQty   float64
+	CountedQty  float64
+	QtyExpected float64
 }
 
 type StockBalance struct {

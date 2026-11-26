@@ -59,10 +59,10 @@ func (e *ExcelExporterImpl) Export(
 		NumFmt: 8, // #,##0.00 ₽ (или по локали)
 	})
 
-	_ = f.MergeCell(sheet, "A1", "D1")
-	_ = f.SetColWidth(sheet, "A", "D", 18)
+	_ = f.MergeCell(sheetName, "A1", "D1")
+	_ = f.SetColWidth(sheetName, "A", "D", 18)
 	// ── Заголовок отчёта ──
-	f.MergeCells(sheetName, "A1", fmt.Sprintf("%s1", colName(len(headers))))
+	f.MergeCell(sheetName, "A1", fmt.Sprintf("%s1", colName(len(headers))))
 	f.SetCellValue(sheetName, "A1", title)
 	f.SetCellStyle(sheetName, "A1", fmt.Sprintf("%s1", colName(len(headers))), titleStyle)
 	f.SetRowHeight(sheetName, 1, 30)

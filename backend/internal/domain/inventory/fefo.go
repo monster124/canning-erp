@@ -11,7 +11,7 @@ import (
 // ================================================================
 
 // FEFOAllocation — одна порция списания из конкретной партии
-type FEFOAllocator struct {
+type FEFOAllocation struct {
 	ProductID uuid.UUID `json:"product_id"`
 	LotID     uuid.UUID `json:"lot_id"`
 	LotNumber string    `json:"lot_number"`
@@ -45,7 +45,7 @@ type FEFORequest struct {
 
 // FEFOResult — результат аллокации
 type FEFOResult struct {
-	Allocations   []FEFOAllocator
+	Allocations   []FEFOAllocation
 	TotalAllocated float64
 	TotalAvailable float64
 	Warnings      []FEFOWarning
@@ -65,4 +65,10 @@ type FEFOWarning struct {
 	LotNumber string    `json:"lot_number"`
 	Message string      `json:"message"`
 	ExpiryDate *time.Time `json:"expiry_date,omitempty"`
+}
+
+type FEFOBatchResult struct {
+	Results        map[uuid.UUID]*FEFOResult
+	TotalAllocated float64
+	Warnings       []FEFOWarning
 }

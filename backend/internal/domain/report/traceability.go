@@ -41,6 +41,7 @@ type TraceNode struct {
 	SupplierLot         string     `json:"supplier_lot,omitempty"`
 	QualityCertificate  string     `json:"quality_certificate,omitempty"`
 	ReceivedAt          *time.Time `json:"received_at,omitempty"`
+	QtyAvailable *float64 `json:"qty_available,omitempty"`
 
 	// Дочерние узлы (дерево)
 	Children []*TraceNode `json:"children,omitempty"`

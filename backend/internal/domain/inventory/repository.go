@@ -28,7 +28,7 @@ type Repository interface {
 
 	// --- Списание ---
 	CreateIssueDoc(ctx context.Context, db *sql.DB, doc *IssueDocument, lines []IssueLine) error
-	ConfirmIssue(ctx context.Context, db *sql.DB, docID uuid.UUID, allocations []FEFOAllocator, confirmedBy string) error
+	ConfirmIssue(ctx context.Context, db *sql.DB, docID uuid.UUID, allocations []FEFOAllocation, confirmedBy string) error
 
 	// --- Перемещение ---
 	CreateTransferDoc(ctx context.Context, db *sql.DB, doc *TransferDocument, lines []TransferLine) error
